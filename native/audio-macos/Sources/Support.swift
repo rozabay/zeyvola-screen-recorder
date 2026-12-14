@@ -4,11 +4,13 @@ import Foundation
 // The few pieces of the recording helper that AudioExtract.swift uses.
 
 enum Output {
+    /// One JSON line on stdout. A closed stdout (the app is gone) is ignored: main.swift ignores
+    /// SIGPIPE, and the throwing write reports the failure instead of raising an exception.
     static func send(_ object: [String: Any]) {
         guard JSONSerialization.isValidJSONObject(object),
-              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return }
-        FileHandle.standardOutput.write(data)
-        FileHandle.standardOutput.write(Data([0x0A]))
+              var data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return }
+        data.append(0x0A)
+        try? FileHandle.standardOutput.write(contentsOf: data)
     }
 }
 

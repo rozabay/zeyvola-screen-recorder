@@ -266,3 +266,32 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(REAL))('macOS helpe
     await expect(probeFiles(REAL, join(dir, 'missing'))).rejects.toMatchObject({ code: 'probe' });
   });
 });
+
+describe('helper process that misbehaves', () => {
+  const script = (code: string) => new HelperClient(process.execPath, ['-e', code]);
+
+  it('a helper that cannot be started fails open() at once instead of waiting for its greeting', async () => {
+    const c = new HelperClient(join(tmpdir(), 'zeyvola-no-such-helper'));
+    const t0 = Date.now();
+    await expect(c.open(10_000)).rejects.toThrow(/ENOENT/);
+    expect(Date.now() - t0).toBeLessThan(5000);
+  });
+
+  it('a helper that exits before greeting fails open() with its exit code and last stderr line', async () => {
+    const c = script("process.stderr.write('dyld: Library not loaded\\n'); process.exit(5)");
+    await expect(c.open(10_000)).rejects.toMatchObject({ code: 'exited', message: expect.stringContaining('exit 5: dyld: Library not loaded') });
+  });
+
+  it('skips lines that are not protocol messages (logs, half lines) and still hears the greeting', async () => {
+    const c = script(`
+      process.stdout.write('not json\\n{"type":"nope"}\\n{"type":"hel');
+      setTimeout(() => process.stdout.write('lo","version":"t","arch":"arm64"}\\n'), 20);
+      setInterval(() => undefined, 1000);
+      process.stdin.on('end', () => process.exit(0));
+      process.stdin.resume();`);
+    await expect(c.open(5000)).resolves.toMatchObject({ type: 'hello', version: 't' });
+    const exited = new Promise((r) => c.once('exit', r));
+    c.close(1000);
+    await exited;
+  });
+});

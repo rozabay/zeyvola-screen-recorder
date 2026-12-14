@@ -1,4 +1,5 @@
-// Starts the app for development.
+// Starts the app for development. Windows and Linux: Electron with this folder (Linux after a
+// check of Chromium's sandbox, tools/linux-sandbox.mjs). macOS, below:
 //
 // macOS attributes privacy permissions (screen recording, camera, microphone) to the
 // "responsible" app. Launched from a terminal, that is the terminal, so the request
@@ -10,7 +11,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, '..');
@@ -18,7 +19,18 @@ const require = createRequire(import.meta.url);
 
 if (process.platform !== 'darwin') {
   const electron = require('electron');
-  spawn(electron, [appDir], { stdio: 'inherit' }).on('exit', (code) => process.exit(code ?? 0));
+  // Linux: Chromium's sandbox stays on. When this machine cannot start it (Ubuntu 23.10+ with
+  // Electron's npm copy, for example), say how to enable it instead of turning it off;
+  // ZEYVOLA_DEV_NO_SANDBOX=1 is the explicit, development-only way out (tools/linux-sandbox.mjs).
+  const { linuxSandboxArgs } = await import(pathToFileURL(resolve(appDir, '..', '..', 'tools', 'linux-sandbox.mjs')).href);
+  const sandbox = linuxSandboxArgs(dirname(electron));
+  for (const line of sandbox.warning ?? []) console.warn(line);
+  if (sandbox.error) {
+    for (const line of sandbox.error) console.error(line);
+    process.exit(1);
+  }
+  spawn(electron, [...sandbox.args, appDir, ...process.argv.slice(2)], { stdio: 'inherit' })
+    .on('exit', (code) => process.exit(code ?? 0));
 } else {
   const electronApp = resolve(dirname(require.resolve('electron/package.json')), 'dist', 'Electron.app');
   const electronVersion = JSON.parse(readFileSync(require.resolve('electron/package.json'), 'utf8')).version;

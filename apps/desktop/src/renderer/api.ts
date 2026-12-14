@@ -1,5 +1,5 @@
 import type {
-  AppInfo, BackendInfo, CaptureConfig, CaptureResult, CaptureState, OpenedProject, PermissionInfo, ProjectSummary, RecoveryNotice, SourceInfo, ImportedVideo, PickedFile, ThirdPartyInfo, ExportTarget, EncoderInfo,
+  AppInfo, BackendInfo, CaptureConfig, CaptureResult, CaptureState, OpenedProject, PermissionInfo, ProjectSummary, RecordingSetup, RecoveryNotice, SourceInfo, ImportedVideo, PickedFile, ThirdPartyInfo, ExportTarget, EncoderInfo,
 } from '@zeyvola/protocol';
 import type { LangSetting, SettingsInfo } from '../shared/i18n';
 
@@ -50,6 +50,9 @@ export const api = {
   stopCapture: () => call<CaptureResult | null>('capture:stop'),
   cancelCapture: () => call<void>('capture:cancel'),
   dismissCaptureError: () => call<void>('capture:dismissError'),
+  /** The recording setup screen's last choices (or the defaults), and keeping new ones. */
+  recordingSetup: () => call<RecordingSetup>('settings:recordingSetup'),
+  saveRecordingSetup: (setup: RecordingSetup) => call<void>('settings:setRecordingSetup', setup),
   onCaptureState: (fn: (s: CaptureState) => void) => bridge().on('capture:state', (d) => fn(d as CaptureState)),
   onCaptureFinished: (fn: (r: CaptureResult) => void) => bridge().on('capture:finished', (d) => fn(d as CaptureResult)),
   onReleaseDevices: (fn: () => void) => bridge().on('capture:releaseDevices', () => fn()),
@@ -87,6 +90,8 @@ export const api = {
   licenses: () => call<ThirdPartyInfo>('licenses:get'),
   openChromiumLicenses: () => call<void>('licenses:openChromium'),
   openThirdPartyNotices: () => call<void>('licenses:openNotices'),
+  /** Opens the folder of the local run log (how runs ended: crashes, failed recordings). */
+  revealLogs: () => call<void>('logs:reveal'),
 
   getSettings: () => call<SettingsInfo>('settings:get'),
   setLanguage: (language: LangSetting) => call<SettingsInfo>('settings:set', { language }),

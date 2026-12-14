@@ -10,6 +10,7 @@ import { useEditor, type EditorStore, type SelectionKind } from '../../state/edi
 import { DEFAULT_PRIVACY_REGION, placeRange } from './placement';
 import { placeName } from './camera-names';
 import { importVideo } from './import-media';
+import { scrollToShow } from './timeline-scroll';
 import { t } from '../../i18n';
 import { probe } from '../../perf-probe';
 
@@ -58,6 +59,17 @@ function PlayheadLine({ store, children }: { store: EditorStore; children: React
   return <div className="tl-playhead" style={{ left: LABEL_W + (playhead / TICKS_PER_SECOND) * pps }}>{children}</div>;
 }
 
+/**
+ * The strip along the playhead line that grabs it. It lies under the items and clips (CSS
+ * z-index), so a block starting or ending where the playhead stands can still be clicked,
+ * moved and resized there; the line itself, drawn above everything, takes no clicks.
+ */
+function PlayheadHit({ store, onPointerDown }: { store: EditorStore; onPointerDown: (e: RPointerEvent) => void }) {
+  const playhead = useEditor(store, (s) => s.playhead);
+  const pps = useEditor(store, (s) => s.pxPerSecond);
+  return <span className="tl-playhead-hit" style={{ left: LABEL_W + (playhead / TICKS_PER_SECOND) * pps }} title={t("Oynatma imlecini sürükleyin")} onPointerDown={onPointerDown} />;
+}
+
 /** Playhead time in the ruler's corner. */
 function RulerTime({ store }: { store: EditorStore }) {
   const playhead = useEditor(store, (s) => s.playhead);
@@ -81,8 +93,21 @@ export function Timeline({ store, player }: { store: EditorStore; player: Player
     if (importing) return;
     setImporting(true);
     try {
-      // Show the new clip: scroll the timeline to its end.
-      if (await importVideo(store)) requestAnimationFrame(() => { const el = scrollRef.current; if (el) el.scrollLeft = el.scrollWidth; });
+      if (!(await importVideo(store))) return;
+      // Show the new clip (the one the import selected): playhead on its start, and the
+      // timeline scrolled only as far as needed to see it, after the new length is laid out.
+      const sel = store.getState().selection;
+      const all = layoutSegments(store.project);
+      const pl = all.find((p) => sel?.kind === 'segment' && p.segment.id === sel.id) ?? all[all.length - 1];
+      if (!pl) return;
+      store.setPlayhead(pl.timelineStart);
+      requestAnimationFrame(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const pps = store.getState().pxPerSecond;
+        const px = (t: Ticks) => (t / TICKS_PER_SECOND) * pps;
+        el.scrollLeft = scrollToShow({ start: px(pl.timelineStart), end: px(pl.timelineEnd) }, { width: el.clientWidth, labelW: LABEL_W });
+      });
     } finally { setImporting(false); }
   };
   const addLane: DrawLane | null = tool === 'zoom' ? 'zoom' : tool === 'camera' ? 'camera' : tool === 'privacy' ? 'privacy' : tool === 'magnifier' ? 'magnifier' : null;
@@ -405,11 +430,10 @@ export function Timeline({ store, player }: { store: EditorStore; player: Player
     } : undefined,
   })));
 
-  const hasKind = (k: 'camera' | 'mic' | 'system') => Object.values(project.recordings).some((r) => r.sources[k]);
-  // Videos added from the computer carry their sound on this row too.
-  const soundFrom = Object.values(project.recordings).filter((r) => r.sources.system).map((r) => r.capture.backend === 'import');
-  const systemLabel = soundFrom.every(Boolean) ? t("Video sesi") : soundFrom.some(Boolean) ? t("Sistem / video sesi") : t("Sistem sesi");
-  const segmentBlocks = (kind: 'screen' | 'camera' | 'mic' | 'system') => placements.map((pl) => {
+  const hasKind = (k: 'camera') => Object.values(project.recordings).some((r) => r.sources[k]);
+  // Sound has no rows of its own: it is cut, trimmed and moved with these clips, and its levels,
+  // muting and sync are set in the Ses panel. Recording and export are unaffected.
+  const segmentBlocks = (kind: 'screen' | 'camera') => placements.map((pl) => {
     const rec = project.recordings[pl.segment.recordingId];
     if (!rec?.sources[kind]) return null;
     const selected = selection?.kind === 'segment' && selection.id === pl.segment.id;
@@ -427,7 +451,6 @@ export function Timeline({ store, player }: { store: EditorStore; player: Player
         {main && <span className="tl-grip start" onPointerDown={(e) => press(e, { kind: 'segment', id: pl.segment.id, mode: 'start', start0: pl.segment.sourceStart, end0: pl.segment.sourceEnd })} />}
         {main && <span className="tl-label">{formatTimecode(pl.timelineEnd - pl.timelineStart)}</span>}
         {main && <span className="tl-grip end" onPointerDown={(e) => press(e, { kind: 'segment', id: pl.segment.id, mode: 'end', start0: pl.segment.sourceStart, end0: pl.segment.sourceEnd })} />}
-        {(kind === 'mic' || kind === 'system') && <span className="tl-wave" />}
       </div>
     );
   });
@@ -529,8 +552,6 @@ export function Timeline({ store, player }: { store: EditorStore; player: Player
             </button>
           </>)}
           {hasKind('camera') && row(t("Kamera"), 'camera', 'tr-camera', 26, segmentBlocks('camera'))}
-          {hasKind('mic') && row(t("Mikrofon"), 'mic', 'tr-mic', 26, segmentBlocks('mic'))}
-          {hasKind('system') && row(systemLabel, 'speaker', 'tr-system', 26, segmentBlocks('system'))}
           {addLane && addHover !== null && !draft && (
             <div className={`tl-addline tl-addline-${addLane}`} style={{ left: LABEL_W + x(addHover) }}>
               <span className="tl-addline-label">
@@ -543,8 +564,8 @@ export function Timeline({ store, player }: { store: EditorStore; player: Player
               <span className="tl-cutline-label mono">{formatTimecode(cutAt, project.sequence.fps)}</span>
             </div>
           )}
+          <PlayheadHit store={store} onPointerDown={(e) => press(e, { kind: 'playhead', mode: 'move', start0: 0, end0: 0 })} />
           <PlayheadLine store={store}>
-            <span className="tl-playhead-hit" title={t("Oynatma imlecini sürükleyin")} onPointerDown={(e) => press(e, { kind: 'playhead', mode: 'move', start0: 0, end0: 0 })} />
             <span className="tl-playhead-knob" title={t("Oynatma imlecini sürükleyin")} onPointerDown={(e) => press(e, { kind: 'playhead', mode: 'move', start0: 0, end0: 0 })} />
           </PlayheadLine>
         </div>

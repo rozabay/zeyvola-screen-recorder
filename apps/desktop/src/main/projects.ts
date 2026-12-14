@@ -11,7 +11,8 @@ import { tm } from './settings';
 
 /**
  * Projects are folders under one root: project.json + media/ + cache/.
- * Writes are atomic and the previous project.json is kept as project.json.bak.
+ * Writes are atomic and the previous project.json is kept as project.json.bak, which is read
+ * when project.json is missing or not JSON at all (see readJson).
  */
 export class ProjectStore {
   private dirs = new Map<string, string>();
@@ -24,18 +25,27 @@ export class ProjectStore {
     await this.scan();
   }
 
+  /**
+   * Looks the folders up again. The lookup is never emptied while the folders are being read:
+   * dirOf() runs at any moment (opening a project, the start-up recovery) and must not fail
+   * because the project list happens to be refreshing. Projects made meanwhile stay known;
+   * those known before and no longer on disk are dropped.
+   */
   private async scan(): Promise<void> {
-    this.dirs.clear();
+    const before = new Set(this.dirs.keys());
+    const found = new Map<string, string>();
     let entries;
     try { entries = await readdir(this.root, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
       if (!e.isDirectory()) continue;
       const dir = join(this.root, e.name);
       try {
-        const head = JSON.parse(await readFile(join(dir, PROJECT_FILE), 'utf8')) as { id?: unknown };
-        if (typeof head.id === 'string') this.dirs.set(head.id, dir);
+        const head = (await readJson(join(dir, PROJECT_FILE))) as { id?: unknown };
+        if (typeof head.id === 'string') found.set(head.id, dir);
       } catch { /* not a project folder */ }
     }
+    for (const id of before) if (!found.has(id)) this.dirs.delete(id);
+    for (const [id, dir] of found) this.dirs.set(id, dir);
   }
 
   /** Every project folder, freshly scanned. */
@@ -82,7 +92,7 @@ export class ProjectStore {
     const out: ProjectSummary[] = [];
     for (const [id, dir] of this.dirs) {
       try {
-        const p = parseProject(JSON.parse(await readFile(join(dir, PROJECT_FILE), 'utf8')));
+        const p = parseProject(await readJson(join(dir, PROJECT_FILE)));
         let thumbnail: string | null = null;
         const thumbPath = join(dir, 'cache', 'thumbnail.jpg');
         if (await exists(thumbPath)) thumbnail = `data:image/jpeg;base64,${(await readFile(thumbPath)).toString('base64')}`;
@@ -111,7 +121,7 @@ export class ProjectStore {
   }
 
   async read(id: string): Promise<Project> {
-    return parseProject(JSON.parse(await readFile(join(this.dirOf(id), PROJECT_FILE), 'utf8')));
+    return parseProject(await readJson(join(this.dirOf(id), PROJECT_FILE)));
   }
 
   /** Saves serialized JSON after validating it. Writes for one project are serialized. */
@@ -124,8 +134,9 @@ export class ProjectStore {
       const file = join(dir, PROJECT_FILE);
       try {
         const current = await readFile(file);
+        JSON.parse(current.toString('utf8')); // a damaged file must not replace a good backup
         await writeFileAtomic(`${file}.bak`, current);
-      } catch { /* first save */ }
+      } catch { /* first save, or project.json damaged: the backup stays */ }
       await writeFileAtomic(file, serializeProject(project));
     });
     this.writeChain.set(id, next);
@@ -159,5 +170,25 @@ export class ProjectStore {
 
   async fileSize(path: string): Promise<number> {
     try { return (await stat(path)).size; } catch { return 0; }
+  }
+}
+
+/**
+ * project.json as JSON, or its backup when project.json is missing or not JSON at all: cut off
+ * by a power cut on a drive without journaling (exFAT), or emptied by a sync app. A file that is
+ * JSON but not a project this version reads (a newer schema) is not replaced by the older
+ * backup: saving that would undo the newer work.
+ */
+async function readJson(file: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'));
+  } catch (e) {
+    const damaged = e instanceof SyntaxError || (e as NodeJS.ErrnoException).code === 'ENOENT';
+    if (!damaged) throw e;
+    try {
+      return JSON.parse(await readFile(`${file}.bak`, 'utf8'));
+    } catch {
+      throw e;
+    }
   }
 }

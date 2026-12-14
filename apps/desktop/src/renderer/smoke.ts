@@ -21,7 +21,7 @@ import { importVideo } from './screens/editor/import-media';
 import { warmUpCamera } from './capture-devices';
 import type { PickedFile } from '@zeyvola/protocol';
 import type { EditorStore } from './state/editor-store';
-import { addPrivacy as addPrivacyCmd, conflictsFor, parseProject, removeSegment, sequenceDuration, setActiveVariant, timelineToSource, trimSegment, layoutSegments, type TrackItem } from '@zeyvola/project-model';
+import { addPrivacy as addPrivacyCmd, conflictsFor, parseProject, removeSegment, sequenceDuration, setActiveVariant, sourceToTimeline, timelineToSource, trimSegment, layoutSegments, type TrackItem } from '@zeyvola/project-model';
 
 
 function syntheticScreen(secret: string, w = 1280, h = 800): HTMLCanvasElement {
@@ -647,12 +647,12 @@ async function addingAnywhere(store: EditorStore, checks: Check[], shot: (name: 
   await frame();
   await click(rowBody('tr-privacy'), 5.2);
   await click(document.querySelector('.tl-seg-screen'), 1.0);
-  // ...and drag on the Microphone row.
-  const mic = document.querySelector('.tl-seg-mic');
-  if (mic) {
-    const a = at(mic, 4.2);
-    const b = at(mic, 4.9);
-    pointer(mic, 'pointerdown', a.x, a.y);
+  // ...and drag on the Camera row.
+  const camSeg = document.querySelector('.tl-seg-camera');
+  if (camSeg) {
+    const a = at(camSeg, 4.2);
+    const b = at(camSeg, 4.9);
+    pointer(camSeg, 'pointerdown', a.x, a.y);
     pointer(window, 'pointermove', a.x + 5, a.y);
     pointer(window, 'pointermove', b.x, b.y);
     pointer(window, 'pointerup', b.x, b.y);
@@ -661,10 +661,10 @@ async function addingAnywhere(store: EditorStore, checks: Check[], shot: (name: 
   const cams = store.project.cameraLayouts;
   const camOk = cams.length === c0.cam + 3 && startsAt(cams, 5.2) && startsAt(cams, 1.0) && startsAt(cams, 4.2);
 
-  // Zoom: press the Microphone clip, then a camera move.
+  // Zoom: press the Camera clip, then a camera move.
   store.setTool('zoom');
   await frame();
-  await click(document.querySelector('.tl-seg-mic'), 0.3);
+  await click(document.querySelector('.tl-seg-camera'), 0.3);
   const x6 = at(rowBody('tr-camlayout'), 6.0).x;
   const camItem = [...document.querySelectorAll('.tl-camera')].find((el) => { const r = el.getBoundingClientRect(); return r.left < x6 && x6 < r.right; });
   await click(camItem ?? null, 6.0);
@@ -840,8 +840,8 @@ async function timelineInteractions(store: EditorStore, checks: Check[]): Promis
     target.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, bubbles: true, pointerId: 1, pointerType: 'mouse' }));
   const center = (el: Element) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
 
-  // 1) Clicking a camera/mic segment selects it and leaves the playhead alone.
-  const seg = document.querySelector('.tl-seg-camera, .tl-seg-mic');
+  // 1) Clicking a camera segment selects it and leaves the playhead alone.
+  const seg = document.querySelector('.tl-seg-camera');
   const p0 = store.getState().playhead;
   if (seg) {
     const c = center(seg);
@@ -887,6 +887,67 @@ async function timelineInteractions(store: EditorStore, checks: Check[]): Promis
     await frame();
   }
   checks.push({ name: 'Zaman çizelgesi: oynatma imleci tutup sürükleyince hareket ediyor', ok: !!knob && store.getState().playhead > before });
+
+  // 4b) A block whose start is under the playhead still takes the click there: the press goes
+  //     where a person's click would land (elementFromPoint), not straight to the block. Its start
+  //     selects it, its resize edge resizes it, and empty space under the line still grabs the line.
+  const sorted = [...store.project.zooms].sort((a, b) => a.start - b.start);
+  const zi = sorted.length > 1 ? 1 : 0;
+  const zItem = sorted[zi];
+  const zEl = document.querySelectorAll('.tl-item.tl-zoom')[zi];
+  let underLine = '';
+  let selectsAtStart = false;
+  let resizesAtStart = false;
+  let lineStill = false;
+  let lineGrabbed = false;
+  const parkAt = zItem ? sourceToTimeline(store.project, zItem.recordingId, zItem.start) : null;
+  if (zItem && zEl && parkAt !== null) {
+    store.select(null);
+    store.setPlayhead(parkAt);
+    await frame();
+    const r = zEl.getBoundingClientRect();
+    const px = r.left + 2;
+    const py = r.top + r.height / 2;
+    const hit = document.elementFromPoint(px, py);
+    underLine = hit ? `${hit.className} · ${getComputedStyle(hit).cursor}` : 'hiçbir şey';
+    if (hit) { fire(hit, 'pointerdown', px, py); fire(window, 'pointerup', px, py); }
+    await frame();
+    selectsAtStart = store.getState().selection?.kind === 'zoom' && store.getState().selection?.id === zItem.id;
+    lineStill = store.getState().playhead === parkAt;
+    const edge = document.elementFromPoint(px, py);
+    if (edge && getComputedStyle(edge).cursor === 'ew-resize') {
+      fire(edge, 'pointerdown', px, py);
+      fire(window, 'pointermove', px + 6, py);
+      fire(window, 'pointermove', px + 24, py);
+      fire(window, 'pointerup', px + 24, py);
+      await frame();
+      const after = store.project.zooms.find((z) => z.id === zItem.id);
+      resizesAtStart = !!after && after.start > zItem.start && after.end === zItem.end;
+      store.undo();
+      await frame();
+    }
+    // Empty row space under the line: the line is still grabbed and dragged from there.
+    const bodies = [...document.querySelectorAll('.tl-row-body')];
+    const lineX = document.querySelector('.tl-playhead')!.getBoundingClientRect().left;
+    const emptyY = bodies.map((b) => { const br = b.getBoundingClientRect(); return br.top + br.height / 2; })
+      .find((y) => document.elementFromPoint(lineX, y)?.classList.contains('tl-playhead-hit'));
+    if (emptyY !== undefined) {
+      const grip = document.elementFromPoint(lineX, emptyY)!;
+      const from = store.getState().playhead;
+      fire(grip, 'pointerdown', lineX, emptyY);
+      fire(window, 'pointermove', lineX + 80, emptyY);
+      fire(window, 'pointerup', lineX + 80, emptyY);
+      await frame();
+      lineGrabbed = store.getState().playhead > from;
+    }
+    store.select(null);
+  }
+  checks.push({
+    name: 'Zaman çizelgesi: oynatma imleci bir bloğun başındayken o başa tıklamak bloğu seçer, kenarı boyutlandırır',
+    ok: !!zItem && selectsAtStart && resizesAtStart && lineStill,
+    detail: `imlecin altındaki öğe: ${underLine}`,
+  });
+  checks.push({ name: 'Zaman çizelgesi: boş satırda oynatma imleci hâlâ tutulup sürüklenir', ok: lineGrabbed });
 
   // 5) Cut mode: the button only arms the tool; a click on the tracks cuts there.
   const segsBefore = store.project.sequence.segments.length;
@@ -1280,7 +1341,7 @@ async function realRecording(checks: Check[], shots: string[]): Promise<void> {
   const rec = store.project.recordings[r.recordingId]!;
   checks.push({
     name: 'Gerçek kayıt: ekran ve kamera ayrı kaynak olarak açıldı',
-    ok: !!rec.sources.screen && !!rec.sources.camera && (rec.capture.backend === 'native-macos' || rec.capture.backend === 'web'),
+    ok: !!rec.sources.screen && !!rec.sources.camera && (rec.capture.backend === 'native-macos' || rec.capture.backend === 'native-linux' || rec.capture.backend === 'native-windows' || rec.capture.backend === 'web'),
     detail: `ekran ${rec.sources.screen?.width}×${rec.sources.screen?.height}, kamera ${rec.sources.camera?.width}×${rec.sources.camera?.height}, kaynaklar: ${Object.keys(rec.sources).join(', ')}`,
   });
 
@@ -1378,6 +1439,8 @@ async function gone(url: string): Promise<boolean> {
 
 /** The file name runExport asks for: "<project> <format name>.<ext>" in exports/. */
 const exportPath = (project: Project, ext: string) => `exports/${project.name} ${project.variants.find((v) => v.id === 'v_16x9')!.name.replace(':', 'x')}.${ext}`;
+/** The format an export really wrote: WebM where the route stands in for MP4 (Linux, a PC without H.264). */
+const writtenAs = (result: { support?: { ok: boolean; written?: string } } | null, asked: string) => (result?.support?.ok && result.support.written) || asked;
 
 /**
  * A source video that is broken or missing ends the export with "error", a message naming
@@ -1412,7 +1475,7 @@ async function exportWithBadSource(checks: Check[]): Promise<void> {
         sleep(60_000).then(() => null),
       ]);
       const ms = performance.now() - t0;
-      const left = !(await gone(mediaUrl(opened.mediaBase, exportPath(project, format))));
+      const left = !(await gone(mediaUrl(opened.mediaBase, exportPath(project, writtenAs(result, format)))));
       const ok = !!result && result.phase === 'error' && !!result.message?.includes(file) && !left;
       checks.push({ name, ok, ms, detail: result ? `${result.phase}: "${result.message ?? ''}"${left ? ', yarım dosya exports/ içinde kaldı' : ''}` : '60 sn içinde bitmedi' });
     } catch (e) {
@@ -1460,7 +1523,7 @@ async function exportContextLoss(checks: Check[]): Promise<void> {
       } finally {
         HTMLCanvasElement.prototype.getContext = original;
       }
-      const url = mediaUrl(mediaBase, exportPath(project, format));
+      const url = mediaUrl(mediaBase, exportPath(project, writtenAs(result, format)));
       const seconds = sequenceDuration(project) / 705_600_000;
       if (kind === 'bir kez') {
         // Frames right after the loss and the last one must show the picture, not a blank canvas.

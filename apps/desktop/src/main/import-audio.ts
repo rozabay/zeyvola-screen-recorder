@@ -3,6 +3,7 @@
 // operating system decodes that sound instead, through a small helper next to the app:
 //   macOS:   zeyvola-audio --extract-audio <video> <sound.m4a>   (AVFoundation → Opus, or PCM)
 //   Windows: zeyvola-win.exe --extract-audio <video> <sound.wav> (Media Foundation → 16-bit PCM WAV)
+//   Linux:   zeyvola-ses --extract-audio <video> <sound.webm>   (GStreamer → Opus)
 // When the sound exists but cannot be converted, the caller is told, so the user sees a warning
 // instead of silently losing the sound.
 import { execFile } from 'node:child_process';
@@ -37,8 +38,8 @@ const AAC_CONTAINERS = /\.(mp4|m4v|mov|3gp)$/i;
  * Without the helper the sound of an MP4/MOV cannot be checked or converted. Report that instead of
  * adding the video as if its sound were fine (it would play silent). WebM sound (Opus, Vorbis) plays as is.
  */
-export function missingHelperResult(videoName: string): ImportAudio {
-  return AAC_CONTAINERS.test(videoName) ? { issue: { codec: 'unknown', reason: 'helper-missing' } } : null;
+export function missingHelperResult(videoName: string, reason: 'helper-missing' | 'no-helper-on-platform' = 'helper-missing'): ImportAudio {
+  return AAC_CONTAINERS.test(videoName) ? { issue: { codec: 'unknown', reason } } : null;
 }
 
 function helper(): { path: string; out: string; mime: string } | null {
@@ -56,7 +57,8 @@ function helper(): { path: string; out: string; mime: string } | null {
  */
 export async function extractImportAudio(videoAbs: string, videoRel: string): Promise<ImportAudio> {
   const h = helper();
-  if (!h) return null;
+  // A platform without a helper: say so, never drop AAC sound silently.
+  if (!h) return missingHelperResult(videoAbs, 'no-helper-on-platform');
   if (!existsSync(h.path)) return missingHelperResult(videoAbs);
   const outAbs = join(dirname(videoAbs), h.out);
   const stdout = await new Promise<string>((res) => {

@@ -197,6 +197,20 @@ export function setSyncOffset(project: Project, recordingId: ID, kind: SourceKin
   };
 }
 
+/**
+ * Records the black frames measured at the start of a source's file (MediaSource.darkLead).
+ * A fact about the file, not an edit: the editor applies it outside the undo history.
+ */
+export function setDarkLead(project: Project, recordingId: ID, kind: SourceKind, darkLead: Ticks): Project {
+  const rec = project.recordings[recordingId];
+  const src = rec?.sources[kind];
+  if (!rec || !src || src.darkLead === darkLead) return project;
+  return {
+    ...project,
+    recordings: { ...project.recordings, [recordingId]: { ...rec, sources: { ...rec.sources, [kind]: { ...src, darkLead } } } },
+  };
+}
+
 export function setZoomSensitivity(project: Project, sensitivity: Project['zoomEngine']['sensitivity']): Project {
   return { ...project, zoomEngine: { ...project.zoomEngine, sensitivity } };
 }

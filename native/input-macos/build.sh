@@ -16,7 +16,7 @@ for ARCH in arm64 x86_64; do
     -module-name ZeyvolaInput \
     -framework AppKit \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker Info.plist \
-    Sources/main.swift -o "$WORK/zeyvola-input-$ARCH"
+    Sources/*.swift -o "$WORK/zeyvola-input-$ARCH"
 done
 
 lipo -create "$WORK/zeyvola-input-arm64" "$WORK/zeyvola-input-x86_64" -output "$OUT/zeyvola-input"

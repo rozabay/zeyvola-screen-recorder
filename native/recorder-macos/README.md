@@ -8,22 +8,33 @@ Zeyvola uygulamasının macOS'ta ekranı, kamerayı, mikrofonu, sistem sesini ve
 pnpm native:mac
 ```
 
-- Command Line Tools yeterlidir (Xcode gerekmez). `swiftc` doğrudan çağrılır; SwiftPM kullanılmaz. Bu makinedeki Command Line Tools'ta SwiftPM'nin manifest kitaplığı derleyiciyle uyuşmadığı için `Package.swift` bağlanamıyordu; `Package.swift` yalnızca Xcode ile açmak isteyenler için duruyor.
+- Command Line Tools yeterlidir (Xcode gerekmez). `swiftc` doğrudan çağrılır; dağıtılan ikili SwiftPM ile derlenmez. `Package.swift` testler içindir (aşağıda).
 - Çıktı: `bin/zeyvola-recorder`, arm64 + x86_64 evrensel ikili, en düşük macOS 13.
 - İmza: geçici (ad hoc), sertleştirilmiş çalışma zamanı ile. `entitlements.plist` yalnızca kamera ve mikrofon yetkilerini bildirir (sertleştirilmiş çalışma zamanı bunlar olmadan kamera ve mikrofonu engeller). Dağıtım için Developer ID imzası ve noterleme henüz yapılmadı.
 - `Info.plist` ikiliye gömülür (`__TEXT,__info_plist`): kimlik `com.zeyvola.recorder` ve kullanım açıklamaları.
-
-Öz test (yakalama yapmaz, izin istemez; oturum günlüğünü ve dosya ölçümünü kendi geçici klasöründe sınar):
-
-```bash
-native/recorder-macos/bin/zeyvola-recorder --self-test
-```
 
 Bir kayıt klasöründeki dosyaların oynatılabilir uzunluğu (çökme kurtarması için; yakalama yapmaz, izin istemez):
 
 ```bash
 native/recorder-macos/bin/zeyvola-recorder --probe-files <kayıt klasörü>
 ```
+
+## Testler
+
+```bash
+cd native/recorder-macos && swift test
+```
+
+Swift Testing ile (araç zincirinin parçası; dış bağımlılık yok). Test kodu `Tests/` ve `../test-support` içindedir, yardımcının ikilisine girmez; eski `--self-test` kipi kaldırıldı, kapsadığı her şey bu testlere taşındı. Yakalama yapılmaz, izin istenmez; ses ve görüntü dosyaları testin kendisinde macOS'un kodlayıcılarıyla üretilir.
+
+- **Mantık:** oturum saati (duraklatmalar, sıra dışı çağrılar), yakalama boyutu ve bit hızı, aygıt adı eşleme, `prepare` komutunun ayrıştırılması (uygulamanın gönderdiği `null` alanlar dahil), çıktı satırı biçimi.
+- **Dosyalar:** `session.jsonl` (her satır `close`'dan önce diskte), `FileProbe` (bitmiş, çökmede yarım kalmış ve son parçası kesik dosyalar), `TrackWriter` (mikrofon → Opus; bitirilmemiş ekran dosyasının parçaları okunabiliyor), ses çıkarma (başarısız dönüşüm yarım dosya bırakmıyor).
+- **Kayıt oturumu ve komut döngüsü:** ScreenCaptureKit, kamera ve mikrofon yerine `CaptureSources.swift`'teki protokollerin sahte (senaryolu) karşılıklarıyla: hazırlık hatası, kayıt, duraklatma, işaret, `stop` ve yanıtları, stdin'in kapanması, `cancel`.
+- **Süreç olarak:** `swift test`'in derlediği yardımcı borularla başlatılır: `--version`, `--probe-files`, `--extract-audio`, kayıtsız komutlar, stdin'in kapanması, stdout'un kapanması. `ZEYVOLA_RECORDER=bin/zeyvola-recorder swift test` aynı testleri `build.sh`'in evrensel ikilisine karşı çalıştırır.
+- **Test edilemeyenler:** gerçek ekran, kamera, mikrofon ve sistem sesi yakalama ile macOS izin pencereleri (izin ve gerçek aygıt ister; CI makinesinde yoktur). Bunlar `tests/real-capture` ile, izin verilmiş bir Mac'te elle sınanır.
+- CI: `.github/workflows/native-tests.yml`.
+- `FileProbe.probe` ve `AudioExtract.extract` bir Swift görevini semaforla bekler (yardımcının ana iş parçacığında doğru). Testler bunları `offThePool` ile ayrı bir iş parçacığında çağırır. Doğrudan bir testten çağrılırsa, az çekirdekli makinede (CI) bütün test çalıştırması kilitlenir. Yerelde sınamak için test sürecini `LIBDISPATCH_COOPERATIVE_POOL_STRICT=1` ile (tek iş parçacıklı havuz) çalıştırın.
+- Bu makinedeki Command Line Tools'ta SwiftPM'nin manifest kitaplığı derleyiciyle uyuşmazsa (`Package.__allocating_init` bağlanamıyor), `swift test`, Xcode'un araç zinciriyle ya da `pm` klasörünün `*.private.swiftinterface` dosyaları çıkarılmış bir kopyasını gösteren `SWIFTPM_CUSTOM_LIBS_DIR` ile çalışır.
 
 ## İzinler
 
@@ -50,7 +61,7 @@ Yardımcı stdin'den satır başına bir JSON komut okur ve stdout'a satır baş
 
 Yardımcının gönderdikleri: `hello`, `ready`, `started`, `status` (0,5 sn'de bir; mikrofon seviyesi, düşen kare), `interrupted` (macOS akışı durdurdu), `stopped`, `cancelled`, `access`, `error {code, message, fatal}`.
 
-Uygulama kapanırsa (stdin kapanır) süren kayıt bitirilip dosyalar kapatılır, sonra yardımcı çıkar.
+Uygulama kapanırsa (stdin kapanır) süren kayıt bitirilip dosyalar kapatılır, sonra yardımcı çıkar; uygulama `stop` gönderip yanıtı beklemeden kapanırsa da aynı. stdout kapanmışsa (uygulama okumuyor) yazma hatası yok sayılır, yardımcı dosyaları bitirmeye devam eder. ScreenCaptureKit durdurmayı 5 saniyede onaylamazsa dosyalar yine de kapatılır.
 
 ## Dosyalar
 

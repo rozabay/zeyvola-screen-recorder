@@ -17,7 +17,10 @@ import { parseSessionLog, rebuildRecording, SESSION_FILE } from './recovery';
 import type { ProbedFile } from './helper-client';
 
 const HELPER = resolve(import.meta.dirname, '../../../../../native/kayit-linux/bin/zeyvola-kayit');
-const X11 = process.platform === 'linux' && existsSync(HELPER) && !!process.env.DISPLAY;
+// Wayland records through the portal, which needs the app's window. This test drives the helper
+// alone, so it only runs where the helper uses ximagesrc (an X11 session, including xvfb).
+const X11 = process.platform === 'linux' && existsSync(HELPER) && !!process.env.DISPLAY
+  && (process.env.XDG_SESSION_TYPE ?? '').toLowerCase() !== 'wayland';
 
 // ximagesrc records the whole X screen, not the bounds we send. xvfb-run's default is
 // 1280x1024; a local Xvfb is often 1280x800. Read the live size so either one matches.

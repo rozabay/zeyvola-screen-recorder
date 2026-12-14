@@ -1,6 +1,7 @@
 // Stand-in for `zeyvola-win.exe --encode-mp4 / --encode-probe` in mf-export.test.ts: speaks the
 // same stdin/stdout protocol and writes the packets' data to the output file. FAKE_MF selects a
-// failure: refuse (encoder set-up fails), die (crashes after the first packet), finalize.
+// failure: refuse (encoder set-up fails), die (crashes after the first packet), finalize,
+// hang (never finishes the file nor exits: a stuck Media Foundation finalize).
 import { appendFileSync, writeFileSync } from 'node:fs';
 
 const mode = process.env.FAKE_MF ?? 'ok';
@@ -27,6 +28,8 @@ process.stdin.on('data', (d) => {
     const data = buf.subarray(24, 24 + len);
     buf = buf.subarray(24 + len);
     if (kind === 3) {
+      // Stuck, but gone by itself after a while, so a failed test leaves no process behind.
+      if (mode === 'hang') { setTimeout(() => process.exit(4), 15_000); return; }
       if (mode === 'finalize') { say({ type: 'error', stage: 'finalize', hr: '0x80004005' }); process.exit(1); }
       say({ type: 'done', frames });
       process.exit(0);
@@ -36,4 +39,4 @@ process.stdin.on('data', (d) => {
     if (++packets === 1 && mode === 'die') { say({ type: 'error', stage: 'video-write', hr: '0x8007000e' }); process.exit(1); }
   }
 });
-process.stdin.on('end', () => process.exit(2));
+process.stdin.on('end', () => { if (mode !== 'hang') process.exit(2); });

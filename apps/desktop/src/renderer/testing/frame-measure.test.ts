@@ -2,7 +2,8 @@
 // the Windows runner showed: the real desktop with the driver's square, the plain area of run 8 and
 // Chromium's fake capture pattern of run 9 (a wedge on green), which must not be taken for the square.
 import { describe, expect, it } from 'vitest';
-import { colorDistance, darkBands, findSquare, isFound, meanColor, type Pixels } from './frame-measure';
+import { TEST_WINDOW } from '../../shared/test-window';
+import { colorDistance, darkBands, findSquare, findTestWindow, isFound, meanColor, type Pixels } from './frame-measure';
 
 type RGB = [number, number, number];
 function frame(w: number, h: number, paint: (x: number, y: number) => RGB): Pixels {
@@ -87,6 +88,27 @@ describe('findSquare', () => {
     expect(isFound(f)).toBe(false);
     if (!isFound(f)) expect(f.reason).toContain('koyu');
   });
+
+  // Windows CI run 48373481952 (packaged): the recording held the right magenta (YUV 107/201/221),
+  // but at the sampled moment the mouse pointer from the driver's right click at the screen's middle
+  // sat on the square's middle, and the middle's 8×8 mean read [227, 15, 227] (distance 71).
+  it('gives the square\'s own colour when the mouse pointer sits on its middle', () => {
+    const { p, near } = withSquare(1024, 768, [255, 0, 255]);
+    // Windows' arrow pointer, its tip at the click (512, 384): a white triangle with a black outline.
+    for (let r = 0; r < 17; r++) {
+      for (let c = 0; c <= r; c++) {
+        const i = ((384 + r) * 1024 + 512 + c) * 4;
+        const edge = c === 0 || c === r || r === 16;
+        p.data[i] = p.data[i + 1] = p.data[i + 2] = edge ? 0 : 255;
+      }
+    }
+    // What the old measurement saw: the pointer averaged into the middle.
+    expect(colorDistance(meanColor(p, 0.5, 0.5), [255, 0, 255])).toBeGreaterThan(60);
+    const f = findSquare(p, near);
+    expect(isFound(f)).toBe(true);
+    if (!isFound(f)) return;
+    expect(colorDistance(f.rgb, [255, 0, 255])).toBeLessThan(20);
+  });
 });
 
 describe('meanColor and darkBands', () => {
@@ -94,5 +116,65 @@ describe('meanColor and darkBands', () => {
     const p = frame(320, 180, (x) => (x < 40 || x >= 280 ? [0, 0, 0] : [200, 10, 30]));
     expect(meanColor(p, 0.5, 0.5)).toEqual([200, 10, 30]);
     expect(darkBands(p)).toEqual({ left: 40, right: 40, top: 0, bottom: 0 });
+  });
+});
+
+// The real recording test also records one window by itself (shared/test-window.ts). Windows CI
+// recorded the first display instead, whatever was chosen (main.ts: Chromium's stand-in screen
+// picker); these frames are what each case looks like.
+describe('findTestWindow', () => {
+  const W = TEST_WINDOW;
+  /** The test window's content, w×h pixels, with a little encoding noise. */
+  const windowAt = (x: number, y: number, w: number, h: number) => (X: number, Y: number): RGB | null => {
+    if (X < x || Y < y || X >= x + w || Y >= y + h) return null;
+    const fx = (X - x) / w;
+    const fy = (Y - y) / h;
+    const m = W.mark;
+    const c = fx >= m.fx && fx < m.fx + m.fw && fy >= m.fy && fy < m.fy + m.fh ? m.color : W.ground;
+    return [c[0] + noise(X, Y), c[1], c[2] - Math.abs(noise(Y, X))];
+  };
+  const markMiddle = { cx: W.mark.fx + W.mark.fw / 2, cy: W.mark.fy + W.mark.fh / 2 };
+
+  it('the window recorded by itself (Retina scale): fills the frame, 2:1, the mark in its place', () => {
+    const win = windowAt(0, 0, 1200, 600);
+    const f = findTestWindow(frame(1200, 600, (x, y) => win(x, y)!), W);
+    expect(isFound(f)).toBe(true);
+    if (!isFound(f)) return;
+    expect(f.cover).toBeGreaterThan(0.97);
+    expect(f.fill).toBeGreaterThan(0.97);
+    expect(f.aspect).toBeCloseTo(2, 1);
+    expect(f.mark!.cx).toBeCloseTo(markMiddle.cx, 1);
+    expect(f.mark!.cy).toBeCloseTo(markMiddle.cy, 1);
+  });
+
+  it('a recording of the whole display with the window on it: found, but it covers a small part of the frame', () => {
+    const win = windowAt(40, 40, 600, 300);
+    const f = findTestWindow(frame(1024, 768, (x, y) => win(x, y) ?? desktop(x, y)), W);
+    expect(isFound(f)).toBe(true);
+    if (!isFound(f)) return;
+    expect(f.cover).toBeLessThan(0.3);
+    expect(f.fx).toBeCloseTo(40 / 1024, 2);
+    expect(f.fy).toBeCloseTo(40 / 768, 2);
+    expect(f.aspect).toBeCloseTo(2, 1);
+  });
+
+  it('a desktop in a similar blue is not taken for the window', () => {
+    const win = windowAt(200, 300, 600, 300);
+    const f = findTestWindow(frame(1024, 768, (x, y) => win(x, y) ?? [0, 120, 215]), W);
+    expect(isFound(f) && f.fw).toBeCloseTo(600 / 1024, 2);
+    expect(isFound(f) && f.fh).toBeCloseTo(300 / 768, 2);
+  });
+
+  it('the window delivered inside black bars: the box is the window, its shape still 2:1', () => {
+    const win = windowAt(0, 40, 1280, 640);
+    const f = findTestWindow(frame(1280, 720, (x, y) => win(x, y) ?? [0, 0, 0]), W);
+    expect(isFound(f)).toBe(true);
+    if (!isFound(f)) return;
+    expect(f.aspect).toBeCloseTo(2, 1);
+    expect(f.cover).toBeCloseTo(640 / 720, 1);
+  });
+
+  it('a frame without the window says so', () => {
+    expect(isFound(findTestWindow(frame(800, 600, desktop), W))).toBe(false);
   });
 });

@@ -48,8 +48,11 @@ export function IconButton(props: { icon: IconName; label: string; onClick?: () 
 
 export function Segmented<T extends string>(props: {
   value: T;
-  options: { value: T; label: string; icon?: IconName; disabled?: boolean }[];
+  /** `unavailable`: why the option cannot be chosen now. It is then dimmed, says why on hover, and is not chosen when pressed. */
+  options: { value: T; label: string; icon?: IconName; unavailable?: string }[];
   onChange: (v: T) => void;
+  /** Called with the reason when an unavailable option is pressed. */
+  onUnavailable?: (reason: string) => void;
   size?: 'sm' | 'md';
   label?: string;
 }) {
@@ -61,9 +64,11 @@ export function Segmented<T extends string>(props: {
           type="button"
           role="radio"
           aria-checked={o.value === props.value}
-          className={o.value === props.value ? 'is-on' : ''}
-          disabled={o.disabled}
-          onClick={() => props.onChange(o.value)}
+          // Not `disabled`: a disabled button shows no tooltip and ignores the press that explains it.
+          aria-disabled={o.unavailable ? true : undefined}
+          title={o.unavailable}
+          className={[o.value === props.value ? 'is-on' : '', o.unavailable ? 'is-unavailable' : ''].filter(Boolean).join(' ')}
+          onClick={() => (o.unavailable ? props.onUnavailable?.(o.unavailable) : props.onChange(o.value))}
         >
           {o.icon && <Icon name={o.icon} size={15} />}
           <span>{o.label}</span>

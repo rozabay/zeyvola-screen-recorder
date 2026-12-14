@@ -1,21 +1,41 @@
 {
- "electron": "44.8.0",
- "chromium": "152.0.7977.167",
+ "electron": "44.12.2",
+ "chromium": "152.0.7977.169",
  "binaryVersionString": "git-2026-07-15-6cfe2122b0",
  "revision": "2b68d2babae73714846961fb0ee47e3b3d2e39a9",
  "tree": "c60e6b597c312801ce91d81110442d40fbf4d672",
  "revisionDate": "Thu Jul 16 02:28:48 2026",
  "archive": {
   "file": "chromium-ffmpeg-2b68d2babae7.tar.gz",
-  "bytes": 18817492,
-  "sha256": "9c5acae6727f27696abd25e27ead015a73e9e896763de442cb4311a85e63e9e7",
+  "bytes": 18821505,
+  "sha256": "5daf642c9718950cd8010832373aee65a73df9229375de6b73c01aebca7236bc",
   "url": "https://chromium.googlesource.com/chromium/third_party/ffmpeg/+archive/2b68d2babae73714846961fb0ee47e3b3d2e39a9.tar.gz"
  },
  "electronPatches": [
   {
    "name": ".patches",
-   "bytes": 28,
-   "sha256": "eb2ff86699f3aa0f6ac1b484a8c8a117a3149465273699e136e132024e38e7c6"
+   "bytes": 229,
+   "sha256": "a535d3fdbf8758c2b3149b53a67da53d21272a16caad6fe0d72191b350e8f3a8"
+  },
+  {
+   "name": "avcodec_h264_slice_reset_next_output_pic.patch",
+   "bytes": 1904,
+   "sha256": "f7005ec45a85dd9a9f32b3814bac7e43e9da08c4954dffd6fb40b31eea8e7a4b"
+  },
+  {
+   "name": "avformat_mov_keep_frag_index_current_on_its_fragment_in.patch",
+   "bytes": 1183,
+   "sha256": "674980513978a4586b4792f19cfaca297c88a9dc6784877e104e9381b517c8e7"
+  },
+  {
+   "name": "avformat_mov_zero_uninitialized_tts_data_realloc_slack.patch",
+   "bytes": 3506,
+   "sha256": "af98a92c7b19a3ab9242595dc7b7b1430f0de62493e858e03e8d101a2e5b2889"
+  },
+  {
+   "name": "cherry-pick-42a2a7a2b2ce.patch",
+   "bytes": 2884,
+   "sha256": "b12751781fd75accd298bb60b0fa8e0cd165d6926b39ae67c808f84183bfb4a9"
   },
   {
    "name": "link_with_loader_path.patch",
@@ -25,8 +45,8 @@
  ],
  "buildArgsSha256": "17335efaaf176bdbc1e329206ff610591b7fab0082b6ff267d567416d7611327",
  "bundle": {
-  "file": "zeyvola-ffmpeg-lgpl-source-electron-44.8.0.tar.gz",
-  "bytes": 18622356,
-  "sha256": "e27f4e028e405143ddf7cee3afb917c94e8a24c42e0cddc6cd9500cceabc0d00"
+  "file": "zeyvola-ffmpeg-lgpl-source-electron-44.12.2.tar.gz",
+  "bytes": 18649038,
+  "sha256": "0cc713e2c547e8fa2a497160796c92e155d8cc627f703e48bec0029842fc0db4"
  }
 }

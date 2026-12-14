@@ -7,7 +7,8 @@
 //
 // Common options:
 //   --app <path>      run a packaged app instead of the development Electron (no build): the .app
-//                     bundle (macOS), the folder with Zeyvola.exe (Windows) or the executable itself
+//                     bundle (macOS), the folder with Zeyvola.exe (Windows) or zeyvola (Linux), or
+//                     the executable itself
 //   --out <folder>    keep the report, the app's log and the screenshots there (CI artifacts)
 //   --timeout <min>   stop the app after this many minutes (default 15)
 //
@@ -22,12 +23,13 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(here, '..');
 const repo = resolve(appDir, '..', '..');
 const require = createRequire(import.meta.url);
+const { linuxSandboxArgs } = await import(pathToFileURL(join(repo, 'tools', 'linux-sandbox.mjs')).href);
 
 const SUITES = {
   smoke: { flag: '--smoke', title: 'Duman testi' },
@@ -80,6 +82,8 @@ function packagedExecutable(p) {
     return name ? join(macos, name) : null;
   }
   if (statSync(full).isDirectory()) {
+    // Linux: the package folder (out/<profile>/linux-<arch>, or /usr/lib/zeyvola once installed).
+    if (existsSync(join(full, 'zeyvola')) && !existsSync(join(full, 'zeyvola.exe'))) return join(full, 'zeyvola');
     const exe = readdirSync(full).find((f) => /^zeyvola\.exe$/i.test(f)) ?? readdirSync(full).find((f) => f.toLowerCase().endsWith('.exe'));
     return exe ? join(full, exe) : null;
   }
@@ -89,6 +93,14 @@ const appArg = after('--app');
 const packaged = appArg ? packagedExecutable(appArg) : null;
 if (appArg && !packaged) {
   console.error(`Paketlenmiş uygulama bulunamadı: ${appArg}`);
+  process.exit(2);
+}
+// Linux: Chromium's sandbox stays on in tests too (tools/linux-sandbox.mjs). A machine that cannot
+// start it gets the ways to enable it instead of a run without it.
+const sandbox = linuxSandboxArgs(dirname(packaged ?? require('electron')));
+for (const line of sandbox.warning ?? []) console.warn(line);
+if (sandbox.error) {
+  for (const line of sandbox.error) console.error(line);
   process.exit(2);
 }
 const outArg = after('--out');
@@ -107,7 +119,7 @@ const mediaCheck = join(repo, 'tests', 'media-check', 'av-check.mjs');
 // Chromium's own log goes to stderr (on Windows it would otherwise go to a file next to the app).
 async function runApp(file, extraEnv = {}) {
   const suiteArgs = [SUITES[suite].flag, '--smoke-report', file, '--enable-logging=stderr'];
-  const [cmd, cmdArgs] = packaged ? [packaged, suiteArgs] : [require('electron'), [appDir, ...suiteArgs]];
+  const [cmd, cmdArgs] = packaged ? [packaged, [...sandbox.args, ...suiteArgs]] : [require('electron'), [...sandbox.args, appDir, ...suiteArgs]];
   const child = spawn(cmd, cmdArgs, {
     cwd: packaged ? dirname(packaged) : appDir,
     env: { ...process.env, ZEYVOLA_SHOTS_DIR: shotsDir, ZEYVOLA_MEDIA_CHECK: mediaCheck, ...extraEnv },

@@ -5,10 +5,10 @@
 //
 //   node tools/codec-audit.mjs <package dir> --profile mp4|webm|webm-vp8 [--json <out.json>] [--probe] [--release]
 //
-// <package dir> holds Zeyvola.app (macOS) or Zeyvola.exe (Windows), as written by
-// apps/desktop/scripts/package.mjs.
-//   1. libffmpeg: codec list through FFmpeg's public API (macOS), or for Windows the SHA-256 of
-//      ffmpeg.dll against Electron's official build without proprietary codecs.
+// <package dir> holds Zeyvola.app (macOS), Zeyvola.exe (Windows) or zeyvola + libffmpeg.so (Linux),
+// as written by apps/desktop/scripts/package.mjs.
+//   1. libffmpeg: codec list through FFmpeg's public API (macOS), or for Windows and Linux the
+//      SHA-256 of ffmpeg.dll / libffmpeg.so against Electron's official build without proprietary codecs.
 //   2. OpenH264 compiled into Electron (reported; official Electron builds always contain it).
 //   3. The macOS recorder: present in A, absent in B and VP8 (it encodes H.264 with VideoToolbox).
 //   4. The renderer bundle: the VP8 package has no H.264 / AAC / HEVC codec strings at all; A and
@@ -16,8 +16,8 @@
 //      the AAC path (HEVC appears only in the smoke test's capability table).
 //   5. Notices: every license file in place, Chromium notices identical to this platform's
 //      Electron release, entries for each codec library found in the binaries.
-//   6. --probe (macOS packages the host can run): starts the package with --codec-probe and
-//      checks which decoders really work. --release: also fail on release blockers (no LICENSE).
+//   6. --probe (macOS packages on a Mac, Linux packages on Linux): starts the package with
+//      --codec-probe and checks which encoders and decoders really work. --release: also fail on release blockers (no LICENSE).
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -55,6 +55,8 @@ export const BINARY_NOTICES = {
     [/^Zeyvola\.app\/Contents\/MacOS\/Zeyvola$/, 'electron'],
     [/\/Electron Framework\.framework\/Versions\/A\/Electron Framework$/, 'electron'],
     [/\/Electron Framework\.framework\/Versions\/A\/Helpers\/chrome_crashpad_handler$/, 'chromium:Crashpad'],
+    // Electron's own app shim launcher (not in 44.8.0, present in 44.12.2); links only system frameworks.
+    [/\/Electron Framework\.framework\/Versions\/A\/Helpers\/app_shim_loader$/, 'electron'],
     [/\/Libraries\/libffmpeg\.dylib$/, 'chromium:ffmpeg'],
     [/\/Libraries\/libvk_swiftshader\.dylib$/, 'chromium:SwiftShader'],
     [/\/Mantle\.framework\//, 'supplement:mantle'],
@@ -74,18 +76,17 @@ export const BINARY_NOTICES = {
     [/^dxcompiler\.dll$/, 'chromium:DirectX-Shader-Compiler'],
     [/^resources\/bin\/zeyvola-win\.exe$/, 'own'],
   ],
+  // Linux: Electron's files, plus our three helpers. chrome-sandbox is Chromium's setuid helper.
   linux: [
     [/^zeyvola$/, 'electron'],
     [/^chrome-sandbox$/, 'electron'],
     [/^chrome_crashpad_handler$/, 'chromium:Crashpad'],
     [/^libffmpeg\.so$/, 'chromium:ffmpeg'],
-    [/^libEGL\.so$/, 'electron'],
-    [/^libGLESv2\.so$/, 'electron'],
+    [/^lib(EGL|GLESv2)\.so$/, 'chromium:Almost Native Graphics Layer Engine'],
+    [/^lib(EGL|GLESv2)\.so\.\d+$/, 'chromium:Almost Native Graphics Layer Engine'],
     [/^libvk_swiftshader\.so$/, 'chromium:SwiftShader'],
     [/^libvulkan\.so(\.1)?$/, 'chromium:Vulkan Loader Components'],
     [/^libvulkan_lvp\.so$/, 'chromium:Vulkan Loader Components'],
-    [/^libGLESv2\.so\.\d+$/, 'electron'],
-    [/^libEGL\.so\.\d+$/, 'electron'],
     [/^resources\/bin\/(zeyvola-kayit|zeyvola-imlec|zeyvola-ses|zeyvola-foto)$/, 'own'],
   ],
 };
@@ -102,7 +103,7 @@ function binaries(dir, platform) {
       const magic = fd.length === 4 ? fd.readUInt32BE(0) : 0;
       const macho = [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe].includes(magic);
       const pe = fd[0] === 0x4d && fd[1] === 0x5a;
-      const elf = fd[0] === 0x7f && fd[1] === 0x45 && fd[2] === 0x4c && fd[3] === 0x46;
+      const elf = magic === 0x7f454c46;
       // Package-relative, always with '/', as the BINARY_NOTICES patterns are written.
       if ((platform === 'darwin' && macho) || (platform === 'win32' && pe) || (platform === 'linux' && elf)) out.push(p.slice(dir.length + 1).split(sep).join('/'));
     }
@@ -229,16 +230,10 @@ function layout(dir) {
   if (existsSync(join(dir, 'Zeyvola.exe'))) {
     return { platform: 'win32', app: dir, resources: join(dir, 'resources'), main: join(dir, 'Zeyvola.exe'), ffmpeg: join(dir, 'ffmpeg.dll'), exe: join(dir, 'Zeyvola.exe') };
   }
-  if (existsSync(join(dir, 'zeyvola'))) {
+  if (existsSync(join(dir, 'zeyvola')) && existsSync(join(dir, 'libffmpeg.so'))) {
     return { platform: 'linux', app: dir, resources: join(dir, 'resources'), main: join(dir, 'zeyvola'), ffmpeg: join(dir, 'libffmpeg.so'), exe: join(dir, 'zeyvola') };
   }
   throw new Error(`${dir}: Zeyvola.app, Zeyvola.exe veya zeyvola (Linux) yok`);
-}
-
-/** ELF e_machine of a Linux binary: 62 = x86-64, 183 = AArch64. */
-function elfMachine(file) {
-  const b = readFileSync(file);
-  return b.readUInt16LE(18);
 }
 
 function lister() {
@@ -278,10 +273,11 @@ export async function audit(dir, profile, { probe = false, release = false } = {
   const warnings = []; // shown on every run, never a blocker (a licensor decision that leaves a risk open)
   const report = { package: dir, platform: L.platform, profile, checks: {} };
   const peMachine = (f) => { const b = readFileSync(f); return b.readUInt16LE(b.readUInt32LE(0x3c) + 4); };
+  // ELF e_machine: 0x3e x86-64, 0xb7 AArch64.
+  const elfMachine = (f) => readFileSync(f).readUInt16LE(0x12);
   const arch = L.platform === 'darwin'
     ? execFileSync('lipo', ['-archs', L.main], { encoding: 'utf8' }).trim()
-    : L.platform === 'linux'
-      ? (elfMachine(L.main) === 183 ? 'arm64' : 'x64')
+    : L.platform === 'linux' ? (elfMachine(L.main) === 0xb7 ? 'arm64' : 'x64')
       : (peMachine(L.main) === 0xaa64 ? 'arm64' : 'x64');
   report.arch = arch;
   const zipArch = arch.includes('arm64') ? 'arm64' : 'x64';
@@ -297,15 +293,15 @@ export async function audit(dir, profile, { probe = false, release = false } = {
     if (bad.length) fails.push(`libffmpeg patent havuzlu çözücü içeriyor: ${bad.join(', ')}`);
     if (c.encoders.length) notes.push(`libffmpeg kodlayıcı içeriyor: ${c.encoders.join(', ')}`);
   }
-  const ffmpegFile = L.platform === 'darwin' ? 'libffmpeg.dylib' : L.platform === 'linux' ? 'libffmpeg.so' : 'ffmpeg.dll';
-  const official = await officialZipEntry(`ffmpeg:${L.platform}:${zipArch}`, ffmpegFile);
-  const stock = await officialZipEntry(`electron:${L.platform}:${zipArch}`, L.platform === 'darwin' ? 'Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib' : ffmpegFile);
+  const ffName = { darwin: 'libffmpeg.dylib', win32: 'ffmpeg.dll', linux: 'libffmpeg.so' }[L.platform];
+  const official = await officialZipEntry(`ffmpeg:${L.platform}:${zipArch}`, ffName);
+  const stock = await officialZipEntry(`electron:${L.platform}:${zipArch}`, L.platform === 'darwin' ? 'Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib' : ffName);
   ff.matchesOfficialCodecFreeBuild = official ? official.sha256 === ff.sha256 : null;
   ff.matchesStockElectronBuild = stock ? stock.sha256 === ff.sha256 : null;
   if (ff.matchesOfficialCodecFreeBuild === false) fails.push('ffmpeg kitaplığı Electron\'un resmi codec\'siz derlemesiyle aynı değil');
   if (ff.matchesOfficialCodecFreeBuild === null) fails.push('karşılaştırma için resmi ffmpeg zip\'i önbellekte yok (tools/electron-artifacts.mjs)');
   if (L.platform === 'win32') notes.push('Windows ffmpeg.dll bu Mac\'te çalıştırılamadığı için codec listesi çıkarılamadı; resmi codec\'siz derlemeyle SHA-256 eşleşmesine bakıldı');
-  if (L.platform === 'linux') notes.push('Linux libffmpeg.so kaynak makinede çalıştırılamıyorsa codec listesi çıkarılamaz; resmi codec\'siz derlemeyle SHA-256 eşleşmesine bakıldı');
+  if (L.platform === 'linux') notes.push('Linux libffmpeg.so için codec listesi çıkarılmadı; resmi codec\'siz derlemeyle SHA-256 eşleşmesine bakıldı (--probe çalışma zamanında da dener)');
   report.checks.ffmpeg = ff;
 
   // 2) Codec libraries compiled into Electron
@@ -495,8 +491,8 @@ export async function audit(dir, profile, { probe = false, release = false } = {
 
   // 6) Runtime probe
   if (probe) {
-    if (L.platform !== 'darwin' || !(process.platform === 'darwin')) {
-      notes.push('çalışma zamanı sondası yalnızca bu Mac\'in çalıştırabildiği macOS paketlerinde yapılır');
+    if (L.platform !== process.platform || L.platform === 'win32') {
+      notes.push('çalışma zamanı sondası yalnızca bu sistemin çalıştırabildiği macOS ve Linux paketlerinde yapılır');
     } else {
       report.checks.runtime = runtimeProbe(L, fails);
     }
@@ -504,16 +500,18 @@ export async function audit(dir, profile, { probe = false, release = false } = {
 
   // LGPL source for the shipped libffmpeg: the bundle must exist and be the one the package names.
   const srcRecord = join(ROOT, 'docs', 'licenses', 'ffmpeg-source.json');
-  if (!existsSync(srcRecord)) blockers.push('FFmpeg kaynak paketi kaydı yok (node tools/ffmpeg-source.mjs)');
-  else {
-    const rec = JSON.parse(readFileSync(srcRecord, 'utf8'));
-    const bundle = join(ROOT, 'apps', 'desktop', 'out', 'release-sources', rec.bundle.file);
-    const named = existsSync(join(lic, 'FFMPEG-LGPL.md')) && readFileSync(join(lic, 'FFMPEG-LGPL.md'), 'utf8').includes(rec.bundle.sha256);
-    report.checks.ffmpegSource = { revision: rec.revision, tree: rec.tree, bundle: rec.bundle.file, bundlePresent: existsSync(bundle), bundleMatches: existsSync(bundle) && sha256(bundle) === rec.bundle.sha256, namedInPackage: named };
-    if (rec.electron !== electronVersion) blockers.push(`FFmpeg kaynak paketi Electron ${rec.electron} için, paket ${electronVersion}`);
-    if (!report.checks.ffmpegSource.bundleMatches) blockers.push(`FFmpeg kaynak paketi (${rec.bundle.file}) yok ya da kayıttaki dosya değil`);
-    if (!named) fails.push('FFMPEG-LGPL.md kaynak paketini (SHA-256) anmıyor');
-  }
+  const record = existsSync(srcRecord) ? JSON.parse(readFileSync(srcRecord, 'utf8')) : null;
+  const bundle = record ? join(ROOT, 'apps', 'desktop', 'out', 'release-sources', record.bundle.file) : null;
+  const lgpl = join(lic, 'FFMPEG-LGPL.md');
+  const source = ffmpegSourceFindings({
+    record,
+    bundleSha256: bundle && existsSync(bundle) ? sha256(bundle) : null,
+    lgplText: existsSync(lgpl) ? readFileSync(lgpl, 'utf8') : null,
+    electronVersion,
+  });
+  if (source.check) report.checks.ffmpegSource = source.check;
+  blockers.push(...source.blockers);
+  fails.push(...source.fails);
 
   // A local test package (package.mjs --test-signing) keeps macOS permissions across builds with a
   // weaker signature requirement; it must never be released.
@@ -525,8 +523,7 @@ export async function audit(dir, profile, { probe = false, release = false } = {
     if (report.checks.testSigning) blockers.push('macOS: yerel test imzası (package.mjs --test-signing); yayın için seçeneksiz yeniden paketleyin');
   }
 
-  if (release) for (const b of blockers) fails.push(`yayın engeli: ${b}`);
-  Object.assign(report, { ok: fails.length === 0, fails, notes, warnings, blockers });
+  Object.assign(report, { ...auditVerdict({ fails, blockers, release }), notes, warnings, blockers });
   return report;
 }
 
@@ -541,10 +538,41 @@ function fixtures() {
   return dir;
 }
 
+/**
+ * The audit's result: without --release, release blockers are reported but do not fail the audit
+ * (CI, a test package); with --release each one is a failure ("yayın engeli: …"), on every platform.
+ */
+export function auditVerdict({ fails, blockers, release }) {
+  const all = [...fails, ...(release ? blockers.map((b) => `yayın engeli: ${b}`) : [])];
+  return { ok: all.length === 0, fails: all };
+}
+
+/**
+ * The LGPL source of the shipped libffmpeg, the same on every platform (macOS, Windows, Linux):
+ * `record` is docs/licenses/ffmpeg-source.json (null: none), `bundleSha256` the SHA-256 of the
+ * source bundle in apps/desktop/out/release-sources (null: not there), `lgplText` the package's
+ * FFMPEG-LGPL.md (null: missing). A missing or different bundle is a release blocker (the source
+ * must be offered from the same place as the binary); a notice that does not name it is a failure.
+ */
+export function ffmpegSourceFindings({ record, bundleSha256, lgplText, electronVersion }) {
+  const blockers = [];
+  const fails = [];
+  if (!record) return { blockers: ['FFmpeg kaynak paketi kaydı yok (node tools/ffmpeg-source.mjs)'], fails, check: null };
+  const named = typeof lgplText === 'string' && lgplText.includes(record.bundle.sha256);
+  const check = { revision: record.revision, tree: record.tree, bundle: record.bundle.file, bundlePresent: bundleSha256 != null, bundleMatches: bundleSha256 === record.bundle.sha256, namedInPackage: named };
+  if (record.electron !== electronVersion) blockers.push(`FFmpeg kaynak paketi Electron ${record.electron} için, paket ${electronVersion}`);
+  if (!check.bundleMatches) blockers.push(`FFmpeg kaynak paketi (${record.bundle.file}) yok ya da kayıttaki dosya değil`);
+  if (!named) fails.push('FFMPEG-LGPL.md kaynak paketini (SHA-256) anmıyor');
+  return { blockers, fails, check };
+}
+
 function runtimeProbe(L, fails) {
   const out = join(mkdtempSync(join(tmpdir(), 'zeyvola-probe-')), 'probe.json');
   // Both output streams are kept: OpenH264 logs to stderr whenever it is started.
-  const run = spawnSync(L.exe, ['--codec-probe', out, '--codec-fixtures', fixtures()], { encoding: 'utf8', timeout: 60_000 });
+  // Linux has no recorder helper and no system H.264/AAC encoder to make fixtures with: the probe
+  // runs with Chromium's own encoders and the MediaRecorder file only.
+  const fx = L.platform === 'darwin' ? ['--codec-fixtures', fixtures()] : [];
+  const run = spawnSync(L.exe, ['--codec-probe', out, ...fx], { encoding: 'utf8', timeout: 60_000 });
   const log = `${run.stdout ?? ''}${run.stderr ?? ''}`;
   if (run.status !== 0 || !existsSync(out)) {
     fails.push(`çalışma zamanı sondası çalışmadı (çıkış ${run.status ?? run.error?.message})`);
@@ -572,7 +600,7 @@ function runtimeProbe(L, fails) {
   if (!(summary.vp9RoundTrip?.['prefer-software'] > 0)) fails.push('VP9 kodlama/çözme çalışmıyor');
   if (summary.webmRecording !== true) fails.push('WebM (MediaRecorder) kaydı oynatılamadı');
   if (summary.openH264Started) fails.push('sonda sırasında OpenH264 başlatıldı');
-  if (summary.recorderOpusFile !== true) fails.push('kayıt yardımcısının Opus ses dosyası (biçim örneği) çözülemedi');
+  if (L.platform === 'darwin' && summary.recorderOpusFile !== true) fails.push('kayıt yardımcısının Opus ses dosyası (biçim örneği) çözülemedi');
   return { summary, raw: p };
 }
 

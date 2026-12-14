@@ -91,6 +91,17 @@ export class EditorStore {
     this.afterChange();
   }
 
+  /**
+   * Records a fact about the media files, not an edit (e.g. MediaSource.darkLead): applied to
+   * every state in the undo history, so it makes no undo step and undoing never loses it.
+   * Saved like any change.
+   */
+  amendMedia(fn: (p: Project) => Project): void {
+    if (fn(this.history.present) === this.history.present) return;
+    this.history.mapAll(fn);
+    this.afterChange();
+  }
+
   endGesture(): void {
     this.history.breakCoalescing();
   }

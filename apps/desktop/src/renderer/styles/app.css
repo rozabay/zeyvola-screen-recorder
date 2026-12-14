@@ -200,6 +200,16 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; letter-spacing: -0.01e
 .source-name { display: flex; align-items: center; gap: 7px; font-size: var(--fs-12); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 4px 2px; }
 .app-icon { width: 16px; height: 16px; }
 .nr-side { display: grid; gap: 12px; position: sticky; top: 0; }
+/* "Kaydı başlat" stays in view at the bottom of the window while the cards above scroll under it. */
+/* Painted with the window's own background (fixed to the window, so it lines up with it) and faded
+   in at the top: seamless at rest, and the cards scrolling under it disappear softly. */
+.nr-start {
+  position: sticky; bottom: 0; z-index: 2; display: grid; gap: 8px; padding: 14px 0 16px;
+  background: var(--app-glow), var(--bg-app); background-attachment: fixed;
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 14px); mask-image: linear-gradient(180deg, transparent, #000 14px);
+}
+.nr-start .note { margin: 0; }
+.nr-start > p { margin: 0; }
 .nr-card { padding: 12px 14px; border-radius: var(--r-lg); background: var(--surface-1); border: 1px solid var(--line-soft); display: grid; gap: 8px; }
 .nr-card > header { display: flex; align-items: center; gap: 8px; }
 .nr-card > header strong { flex: 1; }
@@ -207,7 +217,7 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; letter-spacing: -0.01e
 .nr-card .segmented { width: 100%; }
 .nr-card .segmented button { flex: 1; justify-content: center; }
 .cam-preview { aspect-ratio: 16 / 9; border-radius: var(--r-md); overflow: hidden; background: var(--bg-stage); }
-.cam-preview video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.cam-preview video { width: 100%; height: 100%; object-fit: cover; }
 .meter { height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
 .meter span { display: block; height: 100%; background: linear-gradient(90deg, var(--success), var(--accent) 70%, var(--record)); border-radius: 6px; transition: width 60ms linear; }
 .caps { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size: var(--fs-12); color: var(--text-3); }
@@ -228,6 +238,8 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; letter-spacing: -0.01e
 .region-hint { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text); font-size: var(--fs-15); text-shadow: 0 1px 8px rgba(0,0,0,0.6); pointer-events: none; }
 .recording-live { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; }
 .recording-live h1 { font-size: var(--fs-24); }
+.discard-row { margin-top: 28px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; }
+.discard-confirm { padding: 6px 6px 6px 14px; border-radius: var(--r-lg); border: 1px solid rgba(255, 60, 51, 0.35); background: rgba(255, 60, 51, 0.06); font-size: var(--fs-13); }
 .live-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--record); box-shadow: 0 0 0 0 rgba(255, 60, 51, 0.6); animation: pulse 1.6s var(--ease) infinite; }
 @keyframes pulse { 70% { box-shadow: 0 0 0 16px rgba(255, 60, 51, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 60, 51, 0); } }
 
@@ -348,10 +360,11 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; letter-spacing: -0.01e
 .tl-row-label { position: sticky; left: 0; z-index: 4; width: 128px; flex: none; display: flex; align-items: center; gap: 7px; padding-left: 12px; font-size: var(--fs-12); color: var(--text-2); background: var(--bg-app); border-right: 1px solid var(--line-soft); }
 .tl-row-label svg { color: var(--text-3); }
 .tl-row-body { position: relative; flex: 1; }
-.tl-item, .tl-seg { position: absolute; display: flex; align-items: center; border-radius: 6px; cursor: grab; overflow: hidden; }
+.tl-item, .tl-seg { position: absolute; display: flex; align-items: center; border-radius: 6px; cursor: grab; overflow: hidden; z-index: 2; }
 .tl-item { border: 1px solid transparent; }
 .tl-item .tl-label, .tl-seg .tl-label { flex: 1; display: flex; align-items: center; gap: 4px; padding: 0 8px; font-size: var(--fs-11); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
-.tl-grip { width: 7px; align-self: stretch; cursor: ew-resize; flex: none; }
+/* Resize edges inside the block; on short blocks they shrink so its middle can still be grabbed to move it. */
+.tl-grip { width: clamp(3px, 22%, 8px); align-self: stretch; cursor: ew-resize; flex: none; }
 .tl-grip:hover { background: rgba(255,255,255,0.18); }
 .tl-zoom { background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.28), rgba(var(--accent-rgb), 0.55) var(--ramp-in), rgba(var(--accent-rgb), 0.55) calc(100% - var(--ramp-out)), rgba(var(--accent-rgb), 0.28)); color: #fff1dc; border-color: rgba(var(--accent-rgb), 0.45); }
 .tl-zoom.is-auto { border-style: dashed; }
@@ -360,9 +373,7 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; letter-spacing: -0.01e
 .tl-item.is-selected { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 .tl-seg { top: 4px; bottom: 4px; background: rgba(var(--track-screen-rgb), 0.35); border: 1px solid rgba(var(--track-screen-rgb), 0.55); color: #e1edff; }
 .tl-seg-camera { background: rgba(var(--track-camera-rgb), 0.22); border-color: rgba(var(--track-camera-rgb), 0.4); cursor: default; }
-.tl-seg-mic, .tl-seg-system { background: rgba(var(--track-audio-rgb), 0.2); border-color: rgba(var(--track-audio-rgb), 0.38); cursor: default; }
 .tl-seg.is-selected { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
-.tl-wave { position: absolute; inset: 6px 4px; background: repeating-linear-gradient(90deg, rgba(var(--track-audio-rgb), 0.55) 0 1px, transparent 1px 3px); mask: linear-gradient(transparent, #000 30%, #000 70%, transparent); opacity: 0.6; }
 .tl-playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); z-index: 7; pointer-events: none; }
 .tl-playhead-knob { position: absolute; top: 20px; left: -6px; width: 13px; height: 13px; border-radius: 3px 3px 7px 7px; background: var(--accent); pointer-events: auto; cursor: ew-resize; }
 .timeline.is-cutting .tl-row-body, .timeline.is-cutting .tl-item, .timeline.is-cutting .tl-seg, .timeline.is-cutting .tl-grip {
@@ -370,8 +381,9 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; letter-spacing: -0.01e
 }
 .tl-cutline { position: absolute; top: 34px; bottom: 0; width: 0; border-left: 1.5px dashed #ffffff; z-index: 8; pointer-events: none; box-shadow: 0 0 0 0.5px rgba(0,0,0,0.5); }
 .tl-cutline-label { position: absolute; top: -2px; left: 6px; background: #ffffff; color: var(--bg-app); font-size: var(--fs-11); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-.tl-playhead-hit { position: absolute; top: 0; bottom: 0; left: -5px; width: 11px; pointer-events: auto; cursor: ew-resize; }
-.tl-playhead-hit:hover + .tl-playhead-knob, .tl-playhead-knob:hover { transform: scale(1.15); }
+/* Grabs the playhead line on empty row space only: blocks and clips (z-index 2) lie above it. */
+.tl-playhead-hit { position: absolute; top: 0; bottom: 0; width: 11px; margin-left: -5px; z-index: 1; cursor: ew-resize; }
+.tl-content:has(.tl-playhead-hit:hover) .tl-playhead-knob, .tl-playhead-knob:hover { transform: scale(1.15); }
 .toast {
   position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); z-index: 40; max-width: 560px;
   display: flex; align-items: center; gap: 9px; padding: 10px 14px; border-radius: var(--r-md);
@@ -476,8 +488,6 @@ body { letter-spacing: -0.003em; }
 .tl-privacy { background: repeating-linear-gradient(135deg, rgba(var(--track-privacy-rgb), 0.42), rgba(var(--track-privacy-rgb), 0.42) 6px, rgba(var(--track-privacy-rgb), 0.24) 6px, rgba(var(--track-privacy-rgb), 0.24) 12px); border-color: rgba(var(--track-privacy-rgb), 0.7); }
 .tl-seg { background: linear-gradient(180deg, rgba(var(--track-screen-rgb), 0.42), rgba(var(--track-screen-rgb), 0.3)); border-color: rgba(var(--track-screen-rgb), 0.65); }
 .tl-seg-camera { background: rgba(var(--track-camera-rgb), 0.2); border-color: rgba(var(--track-camera-rgb), 0.42); }
-.tl-seg-mic, .tl-seg-system { background: rgba(var(--track-audio-rgb), 0.14); border-color: rgba(var(--track-audio-rgb), 0.36); }
-.tl-wave { background: repeating-linear-gradient(90deg, rgba(var(--track-audio-rgb), 0.6) 0 1px, transparent 1px 3px); }
 .tl-item.is-selected, .tl-seg.is-selected { border-color: var(--white); box-shadow: 0 0 0 1px var(--white), 0 0 0 4px rgba(255, 255, 255, 0.08); }
 .tl-activity span { background: var(--accent); }
 .tl-playhead { background: var(--accent); box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.6); }
@@ -508,14 +518,25 @@ body { letter-spacing: -0.003em; }
 .settings.is-embedded { max-width: none; padding: 8px 22px 24px; gap: 26px; }
 .settings-modal { width: min(860px, calc(100vw - 48px)); }
 
-/* Longer English labels: the tool bar stays centred and never wraps; the hint sits beside it. */
+/* Longer English labels: the tool bar stays centred and never wraps. */
 .segmented button { white-space: nowrap; }
 .stage-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding: 0 16px; }
 .stage-toolbar > .segmented { grid-column: 2; }
-.stage-toolbar > .tool-hint { grid-column: 3; justify-self: start; min-width: 0; max-width: 380px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+/* The hint gets its own line just above the tools, as wide as the stage allows, and is never
+   cut off (beside the tools it had a narrow column and lost its end after two lines). */
+.stage-toolbar > .tool-hint {
+  position: absolute; left: 50%; bottom: calc(100% - 4px); transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 32px); text-align: center; line-height: 1.35;
+  padding: 4px 10px; border-radius: 8px; background: rgba(20, 17, 28, 0.82); backdrop-filter: blur(8px); pointer-events: none;
+}
+/* A tool this project cannot use: dimmed, says why on hover (title) and when pressed. */
+.segmented button.is-unavailable { opacity: 0.4; cursor: default; }
+.segmented button.is-unavailable:hover { color: var(--text-2); }
 
-/* Inspector tabs: icon above label so five tabs fit in either language. */
-.inspector-tabs .segmented button { flex-direction: column; height: 44px; gap: 3px; padding: 4px 2px; min-width: 0; }
+/* Inspector tabs: icon above label so the six tabs fit in every language. Equal widths while the
+   labels fit; a label that is wider in the system's font (DejaVu Sans on Debian is wider than SF or
+   Segoe UI) keeps its full width and the other tabs give way, instead of being cut. */
+.inspector-tabs .segmented button { flex-direction: column; height: 44px; gap: 3px; padding: 4px 2px; min-width: max-content; }
 .inspector-tabs .segmented button span { font-size: 10.5px; letter-spacing: 0.01em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .quick-card { align-content: start; }
 

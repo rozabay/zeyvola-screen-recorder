@@ -13,6 +13,7 @@ import { newId, type Recording } from '@zeyvola/project-model';
 import { APP_NAME, PROJECTS_FOLDER } from '../shared/brand';
 import { migrateLegacyData } from './legacy-name';
 import { CaptureManager } from './capture/manager';
+import { isWaylandSession } from './capture/sources';
 import { runCodecProbe } from './codec-probe';
 import { extractImportAudio } from './import-audio';
 import { exists } from './fsutil';
@@ -23,8 +24,11 @@ import { getPermissions, openPermissionSettings, requestPermission } from './per
 import { appIcon, circleIcon } from './png';
 import { shortcutLabel } from '../shared/shortcut-label';
 import { suiteFromArgv } from '../shared/test-suite';
-import { getLastExportFolder, loadSettings, onSettingsChanged, setLastExportFolder, settingsInfo, tm, updateSettings } from './settings';
+import { TEST_WINDOW, testWindowUrl } from '../shared/test-window';
+import { getLastExportFolder, getRecordingSetup, loadSettings, onSettingsChanged, setLastExportFolder, setRecordingSetup, settingsInfo, tm, updateSettings } from './settings';
 import { ProjectStore } from './projects';
+import { RunLog } from './run-log';
+import { reportStartupFailure, watchRunLog } from './run-log-hooks';
 import { createCaptureWindow, createMainWindow, hideHud, hudWindow, showHud } from './windows';
 import { activateDll, askForTerms, dllFiles, recordAcceptance, startupAction, tellActivationFailed, termsAccepted } from './windows-terms';
 
@@ -47,15 +51,60 @@ if (SMOKE) {
   // (ZEYVOLA_TEST_REAL_CAPTURE=1, Windows CI) goes without it and records the real display; it then
   // uses whatever microphone the machine has, or none (no camera is asked for in that test).
   if (process.env.ZEYVOLA_TEST_REAL_CAPTURE !== '1') app.commandLine.appendSwitch('use-fake-device-for-media-stream');
-  app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
+  // Chromium's stand-in for the screen picker answers getDisplayMedia itself with "screen 0", past
+  // the source chosen in the app (capture/web-backend.ts): Windows CI recorded the first display
+  // whatever was chosen, on macOS a window recording did not start, and under X11 (screens are named
+  // by RandR monitor, there is no screen 0) a recording could not start at all. The real recording
+  // test goes without it, so Electron asks the app's handler, as in normal use.
+  if (process.env.ZEYVOLA_TEST_REAL_CAPTURE !== '1') app.commandLine.appendSwitch('use-fake-ui-for-media-stream');
+  // Linux test machines without a graphics card (CI on Xvfb): Chromium keeps WebGL2 off on its
+  // software renderer (SwiftShader, shipped with Electron) unless asked. Test runs only, and only
+  // when the test machine says so (linux.yml); the app itself never turns this on.
+  if (process.platform === 'linux' && process.env.ZEYVOLA_TEST_SOFTWARE_GL === '1') {
+    app.commandLine.appendSwitch('use-angle', 'swiftshader');
+    app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  }
+  // Linux test machines: Chromium's own account of screen capture (desktop capturer, X11, device
+  // start) in the test log, for a recording that does not start. Test runs only.
+  if (process.platform === 'linux' && process.env.ZEYVOLA_TEST_CAPTURE_LOG === '1') {
+    app.commandLine.appendSwitch('vmodule', '*desktop_capture*=2,*screen_capturer*=2,*x_server_pixel_buffer*=2,*x_error_trap*=2,*mouse_cursor_monitor*=2,*video_capture*=1,*media_stream*=1');
+  }
 }
 
-if (!SMOKE && !CODEC_PROBE && !app.requestSingleInstanceLock()) app.quit();
+// Linux: a native Wayland window in a Wayland session, an X11 window otherwise. Screen capture
+// follows the session (capture/sources.ts): the X11 capturer under X11, the desktop portal and
+// PipeWire under Wayland, which Chromium uses there without a feature switch.
+if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+
+const PRIMARY = SMOKE || !!CODEC_PROBE || app.requestSingleInstanceLock();
+if (!PRIMARY) app.quit();
+
+// How runs end, in a local file (run-log.ts): crashed windows and helper processes, main process
+// errors, failed recordings, and a start after a run that never quit cleanly. Not for test runs,
+// nor for a second copy that is only here to wake the first one and quit.
+const runLog = SMOKE || CODEC_PROBE || !PRIMARY ? null : new RunLog({
+  dir: TEST_HOME ? join(TEST_HOME, 'logs') : app.getPath('logs'),
+  version: app.getVersion(),
+  platform: `${process.platform}-${process.arch}`,
+});
+if (runLog) {
+  runLog.start();
+  watchRunLog(runLog, { proc: process, app, windowName: (wc) => windowName(wc as Electron.WebContents) });
+}
+
+/** Which of our windows a web page belongs to, for the run log. */
+function windowName(wc: Electron.WebContents): string {
+  const is = (w: BrowserWindow | null) => !!w && !w.isDestroyed() && w.webContents === wc;
+  if (is(mainWindow)) return 'main';
+  if (is(hudWindow())) return 'hud';
+  return 'other';
+}
+
 // Windows: Microsoft's d3dcompiler_47.dll ships as "d3dcompiler_47.dll.terms-pending" and gets its
 // real name only after its terms are accepted (windows-terms.ts), so no process can load the
 // shipped copy before. Accepted earlier (an update brought the pending name again): rename it now,
 // before the app is ready, and restart once. If that fails the app starts as it is and says so.
-const TERMS_ACTION = SMOKE || CODEC_PROBE ? 'none' : startupAction(process.platform, dllFiles(), termsAccepted(app.getPath('userData')));
+const TERMS_ACTION = SMOKE || CODEC_PROBE || process.platform !== 'win32' ? 'none' : startupAction(process.platform, dllFiles(), termsAccepted(app.getPath('userData')));
 const TERMS_PENDING = TERMS_ACTION === 'ask';
 const ACTIVATION = TERMS_ACTION === 'activate' ? activateDll() : null;
 const RESTART_FOR_DLL = ACTIVATION?.ok === true;
@@ -154,6 +203,7 @@ function registerIpc(): void {
     osVersion: process.getSystemVersion(), projectsRoot: store.root, smoke: SMOKE,
     ...(SUITE ? { suite: SUITE } : {}),
     ...(SMOKE && process.env.ZEYVOLA_SMOKE_EXPORT_MATRIX === '1' ? { smokeExportMatrix: true } : {}),
+    ...(process.platform === 'linux' && isWaylandSession() ? { linuxWayland: true } : {}),
   }));
 
   // Projects
@@ -364,6 +414,16 @@ function registerIpc(): void {
     if (error) throw new Error(tm("Lisans dosyası açılamadı: {msg}", { msg: error }));
   });
   handle('settings:set', ({ language }) => updateSettings({ language }));
+  // The recording setup screen starts from its last choices (Settings keeps them next to the language).
+  handleNoArgs('settings:recordingSetup', () => getRecordingSetup());
+  handle('settings:setRecordingSetup', (setup) => setRecordingSetup(setup));
+  // The folder of the run log (Settings › Storage and privacy), for sending it along with a problem report.
+  handleNoArgs('logs:reveal', async () => {
+    if (!runLog) return;
+    await mkdir(runLog.dir, { recursive: true });
+    const error = await shell.openPath(runLog.dir);
+    if (error) throw new Error(tm("Günlük klasörü açılamadı: {msg}", { msg: error }));
+  });
 
   // Videos added from the computer. The system file dialog runs here; the renderer only gets
   // a one-time token for the picked file, never a path it could choose itself.
@@ -477,7 +537,32 @@ function registerIpc(): void {
       | { op: 'env' }
       | { op: 'signal' | 'readSignal'; name: string }
       | { op: 'keep'; projectId: string; path: string; as: string }
-      | { op: 'readExport'; path: string };
+      | { op: 'readExport'; path: string }
+      | { op: 'testWindow'; open: boolean };
+    // The window the test records by itself (shared/test-window.ts): open → its capture source id.
+    let testWindow: BrowserWindow | null = null;
+    const openTestWindow = async (): Promise<{ sourceId: string; title: string }> => {
+      // An ordinary window as far as the system's window list is concerned: not always on top (macOS
+      // leaves floating windows out of it) and in the taskbar (Windows leaves tool windows out).
+      const win = new BrowserWindow({
+        x: 40, y: 60, width: TEST_WINDOW.width, height: TEST_WINDOW.height, useContentSize: true, frame: false, resizable: false,
+        hasShadow: false, title: TEST_WINDOW.title, backgroundColor: '#00beff', webPreferences: { sandbox: true, contextIsolation: true },
+      });
+      testWindow = win;
+      await win.loadURL(testWindowUrl());
+      win.moveTop();
+      // Painted: the mark's colour is on screen (a machine without a graphics card can be slow to
+      // draw the page over the window's bare background). Up to 5 s, then the test reports what it saw.
+      const m = TEST_WINDOW.mark;
+      const spot = { x: Math.round((m.fx + m.fw / 2) * TEST_WINDOW.width), y: Math.round((m.fy + m.fh / 2) * TEST_WINDOW.height), width: 1, height: 1 };
+      for (let i = 0; i < 50; i++) {
+        const [b = -1, g = -1, r = -1] = (await win.webContents.capturePage(spot)).toBitmap(); // BGRA
+        if (Math.abs(r - m.color[0]) < 40 && Math.abs(g - m.color[1]) < 40 && Math.abs(b - m.color[2]) < 40) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await new Promise((r) => setTimeout(r, 500)); // and in the system's window list
+      return { sourceId: win.getMediaSourceId(), title: win.getTitle() };
+    };
     const realCaptureOp = async (p: RealCaptureOp): Promise<unknown> => {
       // ZEYVOLA_UITEST_ONLY=export: the interface test runs only the export steps (CI's extra runs).
       // ZEYVOLA_TEST_EXPECT_ROUTE: the export route this machine must pick (webcodecs | mf | webm-fallback).
@@ -497,6 +582,11 @@ function registerIpc(): void {
       // Limited to the test's temporary folders, like the other test file access (testPath).
       if (p.op === 'readExport') return new Uint8Array(await readFile(testPath(p)));
       if (p.op === 'readSignal') return signalDir ? readFile(join(signalDir, signalName(p.name)), 'utf8').catch(() => null) : null;
+      if (p.op === 'testWindow') {
+        if (testWindow && !testWindow.isDestroyed()) testWindow.destroy();
+        testWindow = null;
+        return p.open ? openTestWindow() : null;
+      }
       if (p.op !== 'keep') throw new Error('unknown op');
       // keep: copies a file of a (temporary) project next to the screenshots, for CI artifacts.
       await mkdir(shotsDir, { recursive: true });
@@ -655,6 +745,14 @@ async function boot(): Promise<void> {
   });
   // Cancelled or failed sessions bring the window back too.
   capture.on('state', (s) => { if ((s.phase === 'error' || s.phase === 'idle') && minimizedForCapture) restoreMain(); });
+  // The run log keeps the current phase (a run cut short says it was "recording") and each failed session.
+  let loggedPhase = capture.state.phase;
+  capture.on('state', (s) => {
+    if (!runLog || s.phase === loggedPhase) return;
+    if (s.phase === 'error') runLog.write('capture-error', { from: loggedPhase, backend: s.backend, message: s.message });
+    loggedPhase = s.phase;
+    runLog.setActivity(s.phase);
+  });
   registerIpc();
   openMainWindow();
   // Recordings left behind by a recorder or app that stopped mid-recording.
@@ -673,8 +771,8 @@ async function boot(): Promise<void> {
 app.on('second-instance', () => restoreMain());
 
 app.whenReady().then(() => (CODEC_PROBE ? runCodecProbe(CODEC_PROBE, argAfter('--codec-fixtures')).then((code) => app.exit(code)) : boot())).catch((e) => {
-  process.stderr.write(`Başlatma hatası: ${String(e)}\n`);
-  app.exit(1);
+  // Test runs report through their own output; a dialog there would wait for a click.
+  reportStartupFailure(e, { showErrorBox: SMOKE || CODEC_PROBE ? () => undefined : (t, c) => dialog.showErrorBox(t, c), exit: (code) => app.exit(code), runLog });
 });
 
 app.on('window-all-closed', () => {

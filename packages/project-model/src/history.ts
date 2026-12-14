@@ -63,6 +63,16 @@ export class History<T> {
     return true;
   }
 
+  /**
+   * Applies `fn` to every state: present, past and future. For facts that are not edits (they
+   * make no undo step, and undoing never loses them).
+   */
+  mapAll(fn: (t: T) => T): void {
+    this._present = fn(this._present);
+    this.past = this.past.map(fn);
+    this.future = this.future.map(fn);
+  }
+
   reset(present: T): void {
     this.past = [];
     this.future = [];

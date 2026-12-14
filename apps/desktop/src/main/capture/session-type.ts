@@ -6,7 +6,7 @@
  */
 export function waylandSession(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
   if (platform !== 'linux') return false;
-  const type = (env.XDG_SESSION_TYPE ?? '').toLowerCase();
+  const type = (env.XDG_SESSION_TYPE ?? '').trim().toLowerCase();
   if (type === 'wayland') return true;
   if (type === 'x11') return false;
   return !!env.WAYLAND_DISPLAY;

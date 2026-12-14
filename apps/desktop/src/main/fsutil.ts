@@ -1,19 +1,52 @@
+import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-/** Writes a file atomically: temp file → fsync → rename. A crash leaves the old file intact. */
+/**
+ * Writes a file atomically: temp file → fsync → rename. A crash leaves the old file intact.
+ * Each write has its own temp file (two writes of one file may overlap), and a failed write
+ * removes it again.
+ */
 export async function writeFileAtomic(path: string, data: string | Uint8Array): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  const fh = await open(tmp, 'w');
+  const tmp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   try {
-    await fh.writeFile(data);
-    await fh.sync();
-  } finally {
-    await fh.close();
+    const fh = await open(tmp, 'w');
+    try {
+      await fh.writeFile(data);
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    await renameRetrying(tmp, path);
+  } catch (e) {
+    await rm(tmp, { force: true }).catch(() => undefined);
+    throw e;
   }
-  await rename(tmp, path);
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * rename(), retried on Windows while the target is held for a moment: an antivirus scan, the
+ * search indexer or a sync app (OneDrive, Dropbox) opening the file refuses the replace with
+ * EPERM, EACCES or EBUSY. Gives up after about two seconds with the original error.
+ */
+export async function renameRetrying(from: string, to: string, platform: NodeJS.Platform = process.platform, wait: (ms: number) => Promise<void> = sleep): Promise<void> {
+  for (let attempt = 0, waited = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      const held = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
+      if (platform !== 'win32' || !held || waited >= 2000) throw e;
+      const ms = Math.min(50 * 2 ** attempt, 500);
+      await wait(ms);
+      waited += ms;
+    }
+  }
 }
 
 /** Resolves `rel` inside `root`, refusing anything that escapes it. */

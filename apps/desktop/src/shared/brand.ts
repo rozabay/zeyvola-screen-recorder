@@ -1,5 +1,5 @@
 export const APP_NAME = 'Zeyvola';
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.3';
 export const DEVELOPER = 'Yıldız Dikme';
 export const DEVELOPER_ROLE = 'Independent Software Developer';
 export const COPYRIGHT = 'Copyright © 2026 Yıldız Dikme';

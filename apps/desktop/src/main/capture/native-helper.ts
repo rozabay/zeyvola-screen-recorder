@@ -93,14 +93,20 @@ export class NativeHelperBackend extends EventEmitter implements CaptureBackend 
   private recording = false;
   private readonly backendId: NativeCaptureBackendId;
 
-  constructor() {
+  /** `helper`: tests run a stand-in (command and arguments before the helper's own). */
+  constructor(private readonly helper?: { command: string; args: string[] }) {
     super();
     this.backendId = nativeBackendIdFor(process.platform);
     // Wayland cannot be recorded by our own helper: the screen only arrives through the desktop
     // portal, whose dialog needs a window to belong to, and a separate process has none. Chromium
     // runs the same portal call from the app's own window, so there the browser path records and
     // this backend reports itself unavailable (the UI then offers the browser path).
-    this.available = platformHasHelper() && existsSync(helperPath()) && !waylandSession();
+    // A stand-in helper (tests) is available even when the real binary is absent.
+    this.available = helper ? true : platformHasHelper() && existsSync(helperPath()) && !waylandSession();
+  }
+
+  private command(): { command: string; args: string[] } {
+    return this.helper ?? { command: helperPath(), args: [] };
   }
 
   /** Built on every read so the reason follows the current language. */
@@ -135,7 +141,8 @@ export class NativeHelperBackend extends EventEmitter implements CaptureBackend 
     this.args = args;
     this.prepared = false;
     this.recording = false;
-    const client = new HelperClient(helperPath());
+    const helper = this.command();
+    const client = new HelperClient(helper.command, helper.args);
     this.client = client;
     client.on('message', (m: HelperMessage) => this.onMessage(m));
     client.on('exit', (code: number | null, tail: string) => {
@@ -199,7 +206,8 @@ export class NativeHelperBackend extends EventEmitter implements CaptureBackend 
   }
 
   probe(dir: string): Promise<ProbedFile[]> {
-    return probeFiles(helperPath(), dir);
+    const helper = this.command();
+    return probeFiles(helper.command, dir, helper.args);
   }
 
   async cancel(): Promise<void> {
@@ -208,8 +216,15 @@ export class NativeHelperBackend extends EventEmitter implements CaptureBackend 
     this.prepared = false;
     this.recording = false;
     if (!client) return;
+    // Returns once the helper is gone: the app removes the recording folder next, and the helper's
+    // writers and capture streams can still touch their files for a moment after "cancel".
+    const gone = new Promise<void>((resolve) => {
+      if (!client.running) resolve();
+      else client.once('exit', () => resolve());
+    });
     client.send({ cmd: 'cancel' });
     client.close(1500);
+    await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]);
   }
 }
 

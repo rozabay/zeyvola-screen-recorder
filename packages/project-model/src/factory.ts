@@ -1,7 +1,7 @@
 import { FPS_30, secondsToTicks } from '@zeyvola/timing';
 import { presetTransition } from './easing';
 import type {
-  Background, CameraLayout, ID, MagnifierStyle, Project, Recording, Segment, Style, Variant,
+  Background, CameraLayout, CameraZoomStyle, ID, MagnifierStyle, Project, Recording, Segment, Style, Variant,
 } from './types';
 import { SCHEMA_VERSION } from './types';
 
@@ -29,16 +29,28 @@ export const BACKGROUND_PRESETS: { id: string; name: string; background: Backgro
 export function defaultCameraLayout(): CameraLayout {
   return {
     visible: true,
-    position: { x: 0.885, y: 0.8 },
-    size: 0.27,
-    shape: 'circle',
+    // Bottom right, its edges ~39 px (at 1080p) from the canvas edges.
+    position: { x: 0.853, y: 0.739 },
+    // A square with soft corners, big enough to read a face at 1080p (~486 px tall).
+    size: 0.45,
+    shape: 'rounded',
     aspect: 16 / 9,
-    cornerRadius: 0.22,
+    cornerRadius: 0.1,
     border: { width: 0, color: '#FFFFFF' },
     shadow: { opacity: 0.35, blur: 28 },
-    mirror: true,
+    // As others see you (like the recorded file); "Ayna görüntüsü" in the Camera tab flips it.
+    mirror: false,
     zoom: 1,
   };
+}
+
+/** Camera bubble size while zoomed in, as a fraction of its normal size (slider and evaluation). */
+export const CAMERA_ZOOM_SCALE = { min: 0.3, max: 0.95, default: 0.75 } as const;
+
+/** The bubble size while zoomed in that `style` asks for: the user's own size, else the default; held to the slider's range. */
+export function cameraZoomScaleOf(style: CameraZoomStyle): number {
+  const s = typeof style.scale === 'number' && Number.isFinite(style.scale) ? style.scale : CAMERA_ZOOM_SCALE.default;
+  return Math.min(CAMERA_ZOOM_SCALE.max, Math.max(CAMERA_ZOOM_SCALE.min, s));
 }
 
 /** Allowed ranges of the magnifier settings (sliders and evaluation both use them). */
@@ -64,6 +76,8 @@ export function defaultStyle(): Style {
       area: { x: 0, y: 0, w: 1, h: 1 },
     },
     camera: defaultCameraLayout(),
+    // No size: the default applies until the user picks one.
+    cameraOnZoom: { shrink: true },
     cursor: { visible: true, scale: 1.25, smoothing: 0.5, clickEffect: 'ring', hideWhenIdle: true },
     magnifier: defaultMagnifier(),
     zoomDefaults: { scale: 1.8, enter: presetTransition('smooth'), exit: presetTransition('smooth') },
@@ -76,7 +90,7 @@ export function defaultVariants(): Variant[] {
     {
       id: 'v_9x16', name: '9:16', width: 1080, height: 1920, zoomStrength: 0.55,
       frameOverride: { aspectMode: 'fill', padding: 0.05, area: { x: 0, y: 0, w: 1, h: 0.66 } },
-      cameraOverride: { position: { x: 0.5, y: 0.835 }, size: 0.24, shape: 'circle' },
+      cameraOverride: { position: { x: 0.5, y: 0.835 }, size: 0.24 },
     },
     {
       id: 'v_1x1', name: '1:1', width: 1080, height: 1080,

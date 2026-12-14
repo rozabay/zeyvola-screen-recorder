@@ -10,7 +10,7 @@ export interface CodecNote {
   inChromiumNotice: boolean | null;
 }
 export interface SupplementNotice {
-  id: string; name: string; platforms: ('darwin' | 'win32')[]; files: string[]; version: string; license: string;
+  id: string; name: string; platforms: ('darwin' | 'win32' | 'linux')[]; files: string[]; version: string; license: string;
   licenseFile: string | null; source: string; text: string;
 }
 export interface NoticeData {

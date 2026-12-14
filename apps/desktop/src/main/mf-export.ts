@@ -86,9 +86,16 @@ function listen(child: ChildProcessWithoutNullStreams, onAnswer: (a: HelperAnswe
 export class MfExports {
   private jobs = new Map<string, Job>();
   private ending = new Set<Promise<unknown>>();
+  /** Jobs whose file is being finished; quitting stops them too. */
+  private finishing = new Set<Job>();
   private probed: Promise<{ available: boolean; reason?: string; profile?: string }> | null = null;
 
-  constructor(private readonly helper: HelperCommand, private readonly startTimeoutMs = 30_000) {}
+  /**
+   * `finishTimeoutMs`: how long the helper may take to finish a file after the last packet. Media
+   * Foundation's finalize has been seen to hang with some drivers; the export then fails instead
+   * of never ending (and the app can still quit).
+   */
+  constructor(private readonly helper: HelperCommand, private readonly startTimeoutMs = 30_000, private readonly finishTimeoutMs = 120_000) {}
 
   get pending(): number {
     return this.jobs.size + this.ending.size;
@@ -197,6 +204,8 @@ export class MfExports {
 
   async cancelAll(): Promise<void> {
     const ids = [...this.jobs.keys()];
+    // A file being finished is abandoned too (the app is quitting or its window closed).
+    for (const job of this.finishing) job.child.kill();
     await Promise.allSettled([...ids.map((id) => this.end(id, true)), ...this.ending]);
   }
 
@@ -210,13 +219,28 @@ export class MfExports {
       throw job.failed;
     }
     let failure: Error | null = null;
-    try {
-      await this.send(job, packetHeader(PACKET_END, 0, 0, 0));
-      job.child.stdin.end();
-    } catch (e) {
-      failure = e as Error;
+    this.finishing.add(job);
+    let timer: NodeJS.Timeout | undefined;
+    const finished = await Promise.race([
+      (async () => {
+        try {
+          await this.send(job, packetHeader(PACKET_END, 0, 0, 0));
+          job.child.stdin.end();
+        } catch (e) {
+          failure = e as Error;
+        }
+        return job.exited;
+      })(),
+      new Promise<null>((r) => { timer = setTimeout(() => r(null), this.finishTimeoutMs); }),
+    ]).finally(() => { clearTimeout(timer); this.finishing.delete(job); });
+    if (!finished) {
+      job.child.stdin.destroy();
+      job.child.kill();
+      await job.exited;
+      await removeQuiet(job.part);
+      throw new MfError('timeout', undefined, tm("Windows'un H.264 kodlayıcısı yanıt vermedi."));
     }
-    const { answer, code } = await job.exited;
+    const { answer, code } = finished;
     if (!failure && (code !== 0 || answer?.type !== 'done')) failure = job.failed ?? helperError(answer, code);
     if (failure) {
       await removeQuiet(job.part);

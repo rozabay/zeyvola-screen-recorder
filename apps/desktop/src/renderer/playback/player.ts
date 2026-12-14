@@ -1,4 +1,4 @@
-import { layoutSegments, sequenceDuration, timelineToSource, type ID, type Project, type Recording, type SegmentPlacement, type SourceKind } from '@zeyvola/project-model';
+import { layoutSegments, sequenceDuration, sourceMediaTime, timelineToSource, type ID, type Project, type Recording, type SegmentPlacement, type SourceKind } from '@zeyvola/project-model';
 import { TICKS_PER_SECOND, type Ticks } from '@zeyvola/timing';
 import type { EditorStore } from '../state/editor-store';
 import { probe } from '../perf-probe';
@@ -28,11 +28,20 @@ const RESEEK_EVERY = 1500; // ms; an element is not re-positioned more often tha
 const PICTURE_NUDGE = 0.2; // largest playback rate change used to pull a picture back in sync (not visible)
 const SOUND_NUDGE = 0.05; // the same for sound, which is changed only when clearly off (audible)
 
+/** Seconds into a source's file at recording time `sourceTime` (held on its first lit frame before that; see sourceMediaTime). */
 export function mediaTime(rec: Recording, kind: SourceKind, sourceTime: Ticks): number {
-  const src = rec.sources[kind];
-  if (!src) return 0;
-  return Math.max(0, (sourceTime - src.startOffset - (rec.syncOffsets[kind] ?? 0)) / TICKS_PER_SECOND);
+  return sourceMediaTime(rec, kind, sourceTime).time / TICKS_PER_SECOND;
 }
+
+/**
+ * The camera before its first lit frame (it started after the screen, or its first frames are
+ * black): the element stays paused on that frame until the clock gets there, then plays. Left
+ * playing, it would run ahead of the clock and be pulled back over and over.
+ */
+const heldAt = (rec: Recording, kind: SourceKind, sourceTime: Ticks) => kind === 'camera' && sourceMediaTime(rec, kind, sourceTime).held;
+
+interface ActiveItem { kind: SourceKind; el: HTMLMediaElement; want: number; held: boolean }
+const leading = (live: ActiveItem[]) => MASTER_ORDER.map((k) => live.find((i) => i.kind === k && !i.held)).find((i) => !!i);
 
 /** An element that is playing and has data for the moment after the current one. */
 const isSound = (kind: SourceKind) => kind === 'mic' || kind === 'system';
@@ -148,7 +157,7 @@ export class Player {
   }
 
   /** Elements of the recording at timeline time `t` with the media time each should show; the rest are paused. */
-  private active(t: Ticks): { segmentId: ID; rec: Recording; items: { kind: SourceKind; el: HTMLMediaElement; want: number }[] } | null {
+  private active(t: Ticks): { segmentId: ID; rec: Recording; items: ActiveItem[] } | null {
     const project = this.store.project;
     const pos = timelineToSource(project, t, this.placements);
     const rec = pos ? project.recordings[pos.recordingId] : undefined;
@@ -158,10 +167,10 @@ export class Player {
     }
     if (!pos || !rec) return null;
     const m = this.media.get(rec.id);
-    const items: { kind: SourceKind; el: HTMLMediaElement; want: number }[] = [];
+    const items: ActiveItem[] = [];
     for (const kind of KINDS) {
       const el = m?.[kind];
-      if (el) items.push({ kind, el, want: mediaTime(rec, kind, pos.sourceTime) });
+      if (el) items.push({ kind, el, want: mediaTime(rec, kind, pos.sourceTime), held: heldAt(rec, kind, pos.sourceTime) });
     }
     return { segmentId: pos.placement.segment.id, rec, items };
   }
@@ -220,7 +229,7 @@ export class Player {
       }
       const ready = live.every((i) => !i.el.seeking && i.el.readyState >= 3);
       if (!ready && now < cue.until) return false;
-      const master = MASTER_ORDER.map((k) => live.find((i) => i.kind === k)).find((i) => !!i);
+      const master = leading(live);
       if (!master) return true;
       cue.started = { el: master.el, want: master.want, picture: !isSound(master.kind) };
       cue.until = now + START_TIMEOUT;
@@ -235,7 +244,7 @@ export class Player {
       this.clockOrigin = t + Math.max(0, Math.min(0.2, moved)) * TICKS_PER_SECOND;
       this.clockStart = now;
     }
-    for (const { el } of live) play(el);
+    for (const i of live) if (!i.held) play(i.el);
     return true;
   }
 
@@ -259,7 +268,7 @@ export class Player {
       return this.clockOrigin;
     }
     const live = a.items.filter((i) => !exhausted(i.el, i.want));
-    const master = MASTER_ORDER.map((k) => live.find((i) => i.kind === k)).find((i) => !!i);
+    const master = leading(live);
     if (!master) return t;
     if (master.el.paused) void master.el.play().catch(() => undefined);
     if (!flowing(master.el)) {
@@ -278,6 +287,13 @@ export class Player {
     for (const i of live) {
       if (i === master) continue;
       const { el } = i;
+      if (i.held) {
+        if (!el.paused) el.pause();
+        if (el.playbackRate !== 1) el.playbackRate = 1;
+        const to = target(el, i.want);
+        if (!el.seeking && el.readyState >= 1 && Math.abs(el.currentTime - to) > DRIFT_PAUSED) this.seek(el, to, now);
+        continue;
+      }
       if (el.paused) void el.play().catch(() => undefined);
       if (el.seeking || el.readyState < 2) continue;
       const off = el.currentTime - i.want; // s; > 0 when this element is ahead

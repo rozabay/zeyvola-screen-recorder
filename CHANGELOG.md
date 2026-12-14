@@ -4,7 +4,7 @@ Bu dosya Zeyvola'nın sürümlerindeki önemli değişiklikleri listeler.
 
 *This file lists notable changes in each Zeyvola release.*
 
-## Yayımlanmamış — Linux desteği / Unreleased — Linux support
+## Linux desteği (bu dal) / Linux support (this branch)
 
 Linux (Debian, Ubuntu, Pardus) eklendi: `.deb` paketi, X11 ve Wayland'de yerel kayıt, ayrı izler,
 tıklamadan otomatik zoom. macOS ve Windows davranışı değişmedi.
@@ -38,6 +38,53 @@ separate tracks, click-driven zoom. macOS and Windows behaviour is unchanged.*
   ekran + kırpma"); duraklatma yalnız saati durdurur; `vah264enc` çoğu NVIDIA sisteminde yoktur.
   *Known limits: no global shortcuts or window geometry on Wayland (tray menu, whole screen
   cropped); pausing stops the clock only; `vah264enc` is absent on most NVIDIA systems.*
+
+## 0.2.3 — 2026-12-10
+
+### Yenilikler / New
+- Portekizce (Brezilya) arayüz (Pedro Zau). Sistem dili Portekizceyse kendiliğinden seçilir; Ayarlar'dan değiştirilebilir. *Brazilian Portuguese interface (Pedro Zau). Chosen automatically when the system language is Portuguese; can be changed in Settings.*
+- Kayıt ekranı son seçimleri hatırlıyor: kaynak türü, ekran, sistem sesi, kamera ve mikrofon (açık/kapalı ve cihaz), kare hızı, kalite ve geri sayım. Saklanan cihaz ya da ekran artık yoksa varsayılana dönülür; pencere ve bölge seçimi saklanmaz. *The recording screen remembers your last choices: source type, display, system audio, camera and microphone (on/off and device), frame rate, quality and countdown. A saved device or display that is gone falls back to the default; window and region choices are not saved.*
+
+### Düzeltmeler / Fixes
+- Kaydı silmek önce onay soruyor; sil düğmesi kayıt göstergesinde Bitir'den ayrıldı. *Deleting a recording asks first; the delete button sits apart from Finish in the recording indicator.*
+- "Kaydı başlat" her pencere boyunda kaydırmadan görünüyor. *"Start recording" is visible without scrolling at every window size.*
+- Pencere kaydında hiçbir pencere kendiliğinden seçilmiyor; bir pencere seçilene kadar düğme "Bir pencere seçin" diyor. *Window recording no longer picks a window by itself; until you choose one the button says "Choose a window".*
+- Kaydedilen pencere kapanınca kayıt durur ve nedeni söylenir. *When the recorded window closes, the recording stops and the app says why.*
+- Kayıt yalnızca seçilen kaynağı alır: seçilen pencere kapanır ya da ekran çıkarılırsa kayıt başka bir pencereye ya da ekrana geçmez. *A recording only captures the chosen source: if the window closes or the display is removed, it never switches to another window or display.*
+
+## 0.2.2 — 2026-12-10
+
+### Güvenlik / Security
+- Electron 44.8.0'dan 44.12.2'ye güncellendi; Chromium'un güvenlik düzeltmeleri de bu sürümle geliyor. Electron'un ele geçirilen bazı sertifikalarla ilgili uyarısı (GHSA-jr5w-w6x2-84p9) Zeyvola'yı etkilemiyordu, çünkü uygulama hiçbir ağ bağlantısı kurmuyor; güncelleme önlem amaçlı. FFmpeg'in LGPL kaynak paketi yeni sürüm için yeniden üretildi. *Electron updated from 44.8.0 to 44.12.2, which also brings Chromium's security fixes. Electron's advisory about compromised certificates (GHSA-jr5w-w6x2-84p9) did not affect Zeyvola, since the app makes no network connections; the update is a precaution. The FFmpeg LGPL source bundle was regenerated for the new version.*
+
+## 0.2.1 — 2026-12-10
+
+### Düzeltmeler / Fixes
+- Kamera artık ayna gibi çevrilmiyor. Kayıt ekranındaki kamera önizlemesi ve yeni projelerdeki kamera, kaydedilen dosyada ve başka kayıt uygulamalarında olduğu gibi görünüyor. Aynayla kaydedilmiş eski projeler olduğu gibi açılır; Kamera sekmesindeki Ayna görüntüsü anahtarı duruyor. *The camera is no longer flipped like a mirror. The camera preview on the recording screen and the camera in new projects look the way the recorded file and other recording apps show them. Older projects saved with mirroring open unchanged; the Mirror switch in the Camera tab is still there.*
+
+## 0.2.0 — 2026-12-10
+
+Kararlılık ve düzenleme sürümü: kayıt sırasındaki çökmeler, iptal ve çok kısa kayıtlar artık iz bırakmadan ya da kayıp olmadan ele alınıyor; zoom sırasında kamera yer açıyor. macOS (Apple Silicon ve Intel) ve Windows 10/11 x64.
+
+*A stability and editing release: crashes during recording, cancelled and very short recordings are now handled without leftovers or loss, and the camera makes room while a zoom is on. macOS (Apple silicon and Intel) and Windows 10/11 x64.*
+
+### Yenilikler / New
+- Otomatik zoom sırasında kamera baloncuğu küçülüyor, zoom biterken onunla birlikte eski boyuna dönüyor. Varsayılan küçülme %75; Kamera › Zoom sırasında bölümünden kapatılabilir ya da ayarlanabilir. *While an automatic zoom is on, the camera bubble shrinks and grows back with it. The default is 75%; turn it off or adjust it in Camera › While zoomed.*
+- Yeni projelerde kamera daire yerine yumuşak köşeli kare ve daha büyük (tuval yüksekliğinin %45'i); baloncuk tuvalin dışına taşmıyor. Daireyle kaydedilmiş eski projeler olduğu gibi açılır. *New projects show the camera as a larger square with soft corners (45% of the canvas height), and the bubble never sticks out of the canvas. Older projects saved with a circle open unchanged.*
+- Kapanma günlüğü: uygulama beklenmedik şekilde kapanırsa ya da bir kayıt yarıda kalırsa nedeni bu bilgisayardaki bir günlük dosyasına yazılır (Ayarlar › Günlük klasörünü aç). Dosya hiçbir yere gönderilmez. *Crash log: if the app quits unexpectedly or a recording is cut short, the reason is written to a log file on this computer (Settings › Open log folder). It is never sent anywhere.*
+- Zaman çizelgesindeki Mikrofon ve Sistem sesi satırları kaldırıldı; ses kaydı ve dışa aktarma değişmedi. *The Microphone and System audio rows were removed from the timeline; audio recording and export are unchanged.*
+
+### Düzeltmeler / Fixes
+- Kayıt sırasında uygulama çökerse kayıt açılışta projesine geri ekleniyor; kurtarılamıyorsa bu açıkça söyleniyor. *If the app crashes during a recording, the recording is added back to its project on the next launch; if it cannot be recovered, the app says so.*
+- İptal edilen kaydın kamera, mikrofon ve ekran dosyaları siliniyor; boş proje kalmıyor. *Cancelling a recording deletes its camera, microphone and screen files and leaves no empty project.*
+- Çok kısa bir kayıtta teknik hata metni yerine "Kayıt çok kısaydı; kaydedilmedi." yazıyor. *A very short recording shows "The recording was too short; nothing was saved." instead of a technical error.*
+- Kayıt penceresinin çökmesi, iptal sırasındaki yarışlar ve kaydın kendiliğinden durması düzeltildi. *Fixed the recording window crashing, races while cancelling, and recordings stopping on their own.*
+- Bozuk bir proje dosyası projeyi kaybettirmiyor; proje dosyaları yarıda kalmayacak biçimde yazılıyor. Windows'ta Media Foundation kaydının bitirilmesi düzeltildi. *A damaged project file no longer loses the project, and project files are written so that a cut-off write cannot corrupt them. Fixed finishing Media Foundation recordings on Windows.*
+- Kayıt yardımcılarında 13 hata: Windows'ta sonsuza kadar dönebilen iki döngü, bellek sızıntıları, yarım kalan ses dosyasının başarılı sayılması, macOS'ta uygulama kapanınca yardımcının ölmesi ya da asılı kalması, kayıt dururken işaret koyunca çökme. *13 fixes in the recording helpers: two loops that could spin forever on Windows, memory leaks, a cut-off audio file reported as complete, the helper dying or hanging when the app quit on macOS, and a crash when adding a marker while stopping.*
+- Zaman çizelgesinde blokların başına tıklanabiliyor; video eklenince çizelge yeni klibi gösteriyor; kaydın başında kamera siyah görünmüyor; kamerasız kayıtta Dinamik kamera aracı soluk ve nedenini söylüyor. *Block edges on the timeline can be clicked; adding a video scrolls the timeline to the new clip; the camera no longer shows black at the start of a recording; without a camera, the Dynamic camera tool is dimmed and says why.*
+
+### Testler / Tests
+- macOS ve Windows kayıt yardımcıları için ilk testler; çökme, iptal, başlamadan bitirme ve çok kısa kayıt senaryoları gerçek uygulamayla uçtan uca deneniyor; Windows'ta seçilen pencerenin gerçekten kaydedildiği denetleniyor. *First tests for the macOS and Windows recording helpers; crash, cancel, stop-before-start and very short recordings are tested end to end with the real app; on Windows, the test checks that the chosen window is the one recorded.*
 
 ## 0.1.0 — 2026-11-13
 

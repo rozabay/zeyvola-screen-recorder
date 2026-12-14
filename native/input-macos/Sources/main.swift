@@ -15,7 +15,7 @@ import Foundation
 // second, written when its bounds change. Window bounds need no permission either; the window's
 // title and contents are not read.
 //
-// stdout, one JSON object per line:
+// stdout, one JSON object per line (Pointer.swift writes them):
 //   {"type":"window","at":<s>,"now":<s>,"gx":<pt>,"gy":<pt>,"w":<pt>,"h":<pt>}   window bounds (--window)
 //   {"type":"ready","now":<s>}
 //   {"e":"d"|"u","b":"l"|"r"|"o","at":<s>,"now":<s>,"gx":<pt>,"gy":<pt>}   button down / up
@@ -25,12 +25,14 @@ import Foundation
 // NSEvent.timestamp); the app maps them to its recording clock. gx/gy are global points with a
 // top-left origin on the main display, like Electron's screen coordinates; for a window they are
 // its top-left corner (kCGWindowBounds, without the shadow).
-// Exits when stdin closes or a "stop" line arrives.
+// Exits (code 0) when stdin closes, a "stop" line arrives, or stdout is closed (the app is gone).
+// Tests: ../Tests (swift test); they are not part of this program.
 
-setvbuf(stdout, nil, _IOLBF, 0)
+// A closed stdout must end the helper normally, not by SIGPIPE: writeLine reports it instead.
+signal(SIGPIPE, SIG_IGN)
 
 func emit(_ line: String) {
-    FileHandle.standardOutput.write(Data((line + "\n").utf8))
+    if !writeLine(line) { exit(0) }
 }
 
 func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
@@ -42,24 +44,17 @@ func pointer() -> CGPoint {
     return CGPoint(x: p.x, y: h - p.y)
 }
 
-var buttons = 0
+var buttons = ButtonState()
 
 /// Writes a button change once; repeated reports of the same state are ignored.
 func button(_ bit: Int, down: Bool, at: Double) {
-    guard (buttons & bit != 0) != down else { return }
-    buttons = down ? buttons | bit : buttons & ~bit
+    guard buttons.set(bit, down: down) else { return }
     let p = pointer()
-    let code = bit == 1 ? "l" : bit == 2 ? "r" : "o"
-    emit(String(format: "{\"e\":\"%@\",\"b\":\"%@\",\"at\":%.6f,\"now\":%.6f,\"gx\":%.2f,\"gy\":%.2f}",
-                down ? "d" : "u", code, at, uptime(), p.x, p.y))
+    emit(Line.button(bit, down: down, at: at, now: uptime(), x: p.x, y: p.y))
 }
 
 /// The window to follow (--window <id>), if any.
-let windowID: CGWindowID? = {
-    let args = CommandLine.arguments
-    guard let i = args.firstIndex(of: "--window"), i + 1 < args.count, let id = UInt32(args[i + 1]), id != 0 else { return nil }
-    return CGWindowID(id)
-}()
+let windowID = windowArgument(CommandLine.arguments)
 var lastBounds = CGRect.null
 
 /// Writes the window's bounds when they changed. A window that is gone keeps its last bounds.
@@ -70,8 +65,7 @@ func reportWindow(_ id: CGWindowID) {
           let r = CGRect(dictionaryRepresentation: value as! CFDictionary),
           r.width > 0, r.height > 0, r != lastBounds else { return }
     lastBounds = r
-    emit(String(format: "{\"type\":\"window\",\"at\":%.6f,\"now\":%.6f,\"gx\":%.2f,\"gy\":%.2f,\"w\":%.2f,\"h\":%.2f}",
-                at, uptime(), r.minX, r.minY, r.width, r.height))
+    emit(Line.window(r, at: at, now: uptime()))
 }
 
 let app = NSApplication.shared
@@ -89,13 +83,12 @@ let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { event in
     case .otherMouseUp: button(4, down: false, at: event.timestamp)
     case .scrollWheel:
         let p = pointer()
-        emit(String(format: "{\"e\":\"s\",\"dy\":%.3f,\"at\":%.6f,\"now\":%.6f,\"gx\":%.2f,\"gy\":%.2f}",
-                    Double(event.scrollingDeltaY), event.timestamp, uptime(), p.x, p.y))
+        emit(Line.scroll(dy: Double(event.scrollingDeltaY), at: event.timestamp, now: uptime(), x: p.x, y: p.y))
     default: break
     }
 }
 guard let monitor else {
-    emit("{\"type\":\"error\",\"code\":\"monitor\"}")
+    emit(Line.monitorError)
     exit(2)
 }
 // Kept in a global so the timer lives as long as the process.
@@ -107,12 +100,12 @@ let windowTimer: DispatchSourceTimer? = windowID.map { id in
     timer.resume()
     return timer
 }
-emit(String(format: "{\"type\":\"ready\",\"now\":%.6f}", uptime()))
+emit(Line.ready(now: uptime()))
 
 // Stop on "stop" or when the app closes our stdin (including when the app quits).
 Thread.detachNewThread {
     while let line = readLine(strippingNewline: true) {
-        if line.trimmingCharacters(in: .whitespaces) == "stop" { break }
+        if isStop(line) { break }
     }
     DispatchQueue.main.async {
         NSEvent.removeMonitor(monitor)

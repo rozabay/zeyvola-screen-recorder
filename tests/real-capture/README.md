@@ -39,6 +39,28 @@ Kurtarma senaryoları kaydı geçici klasördeki bir proje klasörüne (`kayitla
 
 Tıklama senaryosu, desende sarı çerçeveli hedefe sırayla tıklanmasını bekler (en çok 10 dakika).
 
+## Uygulama akışları
+
+`app-flows.mjs`, gerçek uygulamayı (geliştirme paketi, gerçek kayıt yardımcısı) bir kullanıcı gibi sürer; bir kayıt kötü bittiğinde geriye ne kaldığına, kayıt kurulumuna ve kayıt sırasındaki ekranlara bakar. Senaryolar 2026-12-10 kullanım testinde bulunan hatalardan gelir:
+
+| Ad | Ne denetler |
+|---|---|
+| `cokme` | Uygulama kayıt sırasında öldürülür (listede 40 başka proje varken); sonraki açılışta kayıt projesine eklenir ve kullanıcıya söylenir |
+| `iptal` | İptal edilen kaydın dosyaları ve onun için açılan proje diskte kalmaz |
+| `erken-bitir` | Kayıt hazırlanırken Bitir: sade Türkçe bildirim, proje kalmaz |
+| `cok-kisa` | Kayıt başlar başlamaz ve 0,2 sn sonra Bitir: ya ekran görüntüsüyle kaydedilir ya "Kayıt çok kısaydı; kaydedilmedi." denir; hata ve boş proje yok |
+| `kurulum` | Kurulum ekranı son seçimlerle açılır (yeniden girince ve uygulama yeniden açılınca da); artık bağlı olmayan ekran ya da kamera yerine sessizce varsayılan gelir; pencere kaydında pencere seçilmeden "Kaydı başlat" çalışmaz ve "Bir pencere seçin" der; düğme 1400×860'ta ve en küçük pencerede kaydırmadan görünür. Chromium'un sahte kamera ve mikrofonu kullanılır, gerçek cihaz açılmaz |
+| `iptal-onay` | Kayıt göstergesinde "Kaydı sil" Bitir'den uzakta ve önce sorar; soru açıkken kayıt sürer; "Kayda devam et" kaydı korur, "Sil" dosyaları ve projeyi siler. Ana penceredeki kayıt ekranı da aynı soruyu sorar |
+| `pencere-kapandi` | Kaydedilen ikinci bir sınama penceresi kapatılır: kayıt kaydedilir ve düzenleyici "Kaydedilen pencere kapandığı için kayıt durduruldu." der |
+
+```bash
+pnpm --filter @zeyvola/desktop build
+node tests/real-capture/app-flows.mjs                 # bütün senaryolar
+node tests/real-capture/app-flows.mjs --only iptal,cok-kisa --keep
+```
+
+Uygulama geçici bir ev klasörüyle (`ZEYVOLA_TEST_HOME`) çalışır; kendi projeleriniz ve ayarlarınız okunmaz. Yalnızca betiğin açtığı, düz renkli "Sınama penceresi" kaydedilir; kayıtlar sonunda silinir (`--keep` bırakır ve yerini yazar). Uygulama, 127.0.0.1 üzerindeki uzaktan hata ayıklama (DevTools) protokolüyle, arayüzün yaptığı çağrıların aynısıyla sürülür. `--bundle <app>` başka bir geliştirme paketi seçer (ekran kaydı izni olan).
+
 ## Gizlilik
 
 - Kayıtlar sistemin geçici klasörüne yazılır ve **depoya kopyalanmaz**. Kamera ve mikrofon gerçek görüntü ve ses içerebilir. Depoya yalnızca ölçülen sayılar girer.

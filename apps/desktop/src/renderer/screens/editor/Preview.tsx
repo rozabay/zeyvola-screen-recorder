@@ -250,7 +250,8 @@ export function Preview({ store, player }: { store: EditorStore; player: Player 
         // No move here yet: add one at the playhead; it starts where the camera is and goes to the pressed spot.
         e.currentTarget.setPointerCapture(e.pointerId);
         const cam = plan.camera;
-        const c = cam && inside(cam.rect, rp) ? camCenterCss(cam.rect) : p;
+        // Where the camera layout is (the bubble may be drawn smaller while a zoom is on).
+        const c = cam && inside(cam.rect, rp) ? toCss({ x: cam.center.x * plan.width, y: cam.center.y * plan.height }) : p;
         const r = addCameraMoveAt(s.project, s.playhead, { position: canvasPos(c) });
         if (!r) { store.notify(t("Burada yeni kamera hareketine yer yok.")); return; }
         store.apply(() => r.project);
@@ -300,7 +301,9 @@ export function Preview({ store, player }: { store: EditorStore; player: Player 
       const v = activeVariant(s.project);
       setDrag({
         kind: 'camera', origin: p,
-        position: { x: (cam.rect.x + cam.rect.w / 2) / plan.width, y: (cam.rect.y + cam.rect.h / 2) / plan.height },
+        // The layout's own center: while a zoom shrinks the bubble toward an edge, the drawn
+        // rectangle's center is off it and the bubble would jump on the first move.
+        position: { ...cam.center },
         target: activeItem ? 'item' : v.cameraOverride ? 'variant' : 'style', itemId: activeItem?.id,
       });
     }

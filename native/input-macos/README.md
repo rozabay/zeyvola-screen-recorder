@@ -12,4 +12,12 @@ Ekran kaydı sürerken fare tıklamalarını ve kaydırmayı Zeyvola'ya bildiren
 pnpm native:input   # → native/input-macos/bin/zeyvola-input
 ```
 
+Testler (Swift Testing, dış bağımlılık yok; test kodu ikiliye girmez):
+
+```bash
+cd native/input-macos && swift test
+```
+
+Satır biçimleri, düğme durumu, `--window` ayrıştırma ve `stop` kuralı (`Sources/Pointer.swift`) ile derlenmiş programın kendisi: `ready`, `stop`, stdin'in kapanması, stdout'un kapanması (yardımcı SIGPIPE ile ölmeden çıkar), `--window` ile var olan ve olmayan pencere. Gerçek tıklamalar test edilemez: fare olayı göndermek Erişilebilirlik izni ister, test ve CI makinesi bu izne sahip değildir. `ZEYVOLA_INPUT=bin/zeyvola-input swift test` aynı testleri `build.sh`'in ikilisine karşı çalıştırır.
+
 Uygulama paketinde `Contents/Resources/bin/zeyvola-input` olarak bulunur. `tools/codec-audit.mjs`, bu dosyanın yalnızca izin verilen çerçevelere bağlı olduğunu ve codec içermediğini denetler.

@@ -61,8 +61,6 @@ ULONGLONG GetTickCount64(void);
 BOOL ReadFile(HANDLE h, void *buf, DWORD n, DWORD *read, void *overlapped);
 DWORD SetFilePointer(HANDLE h, LONG distance, LONG *high, DWORD method);
 BOOL WriteFile(HANDLE h, const void *buf, DWORD n, DWORD *written, void *overlapped);
-int lstrcmpA(const char *a, const char *b);
-int lstrcmpW(const WCHAR *a, const WCHAR *b);
 
 // ─── user32 ──────────────────────────────────────────────────────────────────
 
@@ -121,7 +119,9 @@ HRESULT CoInitializeEx(void *reserved, DWORD flags);
 #define MFSTARTUP_LITE 1u
 #define MF_SOURCE_READER_FIRST_AUDIO_STREAM ((DWORD)-3)
 #define MF_SOURCE_READER_ALL_STREAMS ((DWORD)-2)
+#define MF_SOURCE_READERF_ERROR 0x1u
 #define MF_SOURCE_READERF_ENDOFSTREAM 0x2u
+#define MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED 0x20u
 
 // Attribute keys and media types.
 static const GUID MF_MT_MAJOR_TYPE = { 0x48eba18e, 0xf8c9, 0x4687, { 0xbf, 0x11, 0x0a, 0x74, 0xc9, 0xf9, 0x6a, 0x8f } };

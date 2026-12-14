@@ -5,6 +5,18 @@ import { SCHEMA_VERSION } from './types';
 
 export class ProjectFormatError extends Error {}
 
+/**
+ * Earlier test builds wrote the then-default bubble size (62%) into every project, whether or not
+ * the user had touched it. Read it as "not chosen" so those projects take the current default.
+ */
+const UNCHOSEN_CAMERA_ZOOM_SCALE = 0.62;
+
+function withoutUnchosenCameraZoomScale(style: Project['style']): Project['style'] {
+  if (style.cameraOnZoom.scale !== UNCHOSEN_CAMERA_ZOOM_SCALE) return style;
+  const { scale: _unchosen, ...cameraOnZoom } = style.cameraOnZoom;
+  return { ...style, cameraOnZoom };
+}
+
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -45,7 +57,7 @@ export function parseProject(json: unknown): Project {
     cameraLayouts: arr('cameraLayouts') as Project['cameraLayouts'],
     privacy: (arr('privacy') as Project['privacy']).map((p) => ({ ...p, keyframes: Array.isArray(p.keyframes) ? p.keyframes : [] })),
     magnifiers: arr('magnifiers') as Project['magnifiers'],
-    style: deepMerge<Project['style']>(defaultStyle(), (isObj(json.style) ? json.style : {}) as DeepPartial<Project['style']>),
+    style: withoutUnchosenCameraZoomScale(deepMerge<Project['style']>(defaultStyle(), (isObj(json.style) ? json.style : {}) as DeepPartial<Project['style']>)),
     variants,
     activeVariantId,
     audio: deepMerge<Project['audio']>({ mic: { gain: 1, muted: false }, system: { gain: 0.8, muted: false } }, (isObj(json.audio) ? json.audio : {}) as DeepPartial<Project['audio']>),

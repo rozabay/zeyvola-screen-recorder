@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BackendInfo, CaptureConfig, PermissionInfo, SourceInfo } from '@zeyvola/protocol';
+import type { BackendInfo, CaptureConfig, PermissionInfo, RecordingSetup, SourceInfo } from '@zeyvola/protocol';
 import { api } from '../api';
+import { FIRST_SETUP, initialSource, missingChoice, pickDevice, sourcesFor, type SetupKind } from '../recording-setup';
 import { Badge, Button, IconButton, Segmented, Select, Toggle } from '../ui/controls';
 import { Icon } from '../ui/icons';
 import { keyLabel, RECORDING_KEYS } from '../ui/keys';
 import { t } from '../i18n';
 
-type Kind = 'display' | 'window' | 'region';
+type Kind = SetupKind;
 interface Region { x: number; y: number; w: number; h: number }
 
 /**
@@ -40,29 +41,72 @@ function useDevices(kind: 'videoinput' | 'audioinput', enabled: boolean) {
   return { devices, refresh };
 }
 
-export function NewRecording(props: { initialKind?: Kind; onBack: () => void; onStarted: () => void }) {
-  const [kind, setKind] = useState<Kind>(props.initialKind ?? 'display');
+type SetupProps = { initialKind?: Kind; onBack: () => void; onStarted: () => void };
+
+/** The setup screen opens once the last recording's choices are read from the app's settings. */
+export function NewRecording(props: SetupProps) {
+  const [saved, setSaved] = useState<RecordingSetup | null>(null);
+  useEffect(() => {
+    let live = true;
+    void api.recordingSetup().then((s) => { if (live) setSaved(s); }, () => { if (live) setSaved({ ...FIRST_SETUP }); });
+    return () => { live = false; };
+  }, []);
+  if (!saved) return <div className="new-recording"><div className="loading-line" /></div>;
+  return <RecordingSetupScreen {...props} saved={saved} />;
+}
+
+function RecordingSetupScreen(props: SetupProps & { saved: RecordingSetup }) {
+  const { saved } = props;
+  // A kind picked on the home screen wins over the one saved.
+  const [kind, setKindState] = useState<Kind>(props.initialKind ?? saved.kind);
   const [sources, setSources] = useState<SourceInfo[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  /** The display chosen for a display or region recording; kept while a window is being picked. */
+  const [displayId, setDisplayId] = useState<string | null>(saved.displayId);
   const [region, setRegion] = useState<Region | null>(null);
   const [perms, setPerms] = useState<PermissionInfo | null>(null);
   const [backends, setBackends] = useState<BackendInfo[]>([]);
   const [backend, setBackend] = useState<'auto' | 'native' | 'web'>('auto');
-  const [cameraOn, setCameraOn] = useState(true);
-  const [micOn, setMicOn] = useState(true);
-  const [cameraId, setCameraId] = useState<string>('');
-  const [micId, setMicId] = useState<string>('');
-  const [systemAudio, setSystemAudio] = useState(true);
-  const [fps, setFps] = useState<30 | 60>(60);
-  const [quality, setQuality] = useState<'standard' | 'high' | 'max'>('high');
-  const [countdown, setCountdown] = useState(3);
+  const [cameraOn, setCameraOnState] = useState(saved.cameraOn);
+  const [micOn, setMicOnState] = useState(saved.micOn);
+  const [cameraId, setCameraIdState] = useState<string>('');
+  const [micId, setMicIdState] = useState<string>('');
+  const [systemAudio, setSystemAudioState] = useState(saved.systemAudio);
+  const [fps, setFpsState] = useState<30 | 60>(saved.fps);
+  const [quality, setQualityState] = useState<'standard' | 'high' | 'max'>(saved.quality);
+  const [countdown, setCountdownState] = useState<0 | 3 | 5>(saved.countdown);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [level, setLevel] = useState(0);
+  // Linux under Wayland: screens come from the system's sharing dialog, windows cannot be recorded.
+  const [wayland, setWayland] = useState(false);
   const camVideo = useRef<HTMLVideoElement>(null);
   const streams = useRef<MediaStream[]>([]);
   const cams = useDevices('videoinput', cameraOn);
   const mics = useDevices('audioinput', micOn);
+
+  // What the next setup starts from: updated by the person's own choices here (and at start), never
+  // by a fallback. A saved camera that is unplugged today is still tried next time.
+  const remembered = useRef<RecordingSetup>(saved);
+  const remember = (patch: Partial<RecordingSetup>) => {
+    remembered.current = { ...remembered.current, ...patch };
+    void api.saveRecordingSetup(remembered.current).catch(() => undefined);
+  };
+  const deviceLabel = (list: MediaDeviceInfo[], id: string) => list.find((d) => d.deviceId === id)?.label || null;
+  const setKind = (k: Kind) => { setKindState(k); remember({ kind: k }); };
+  const selectSource = (id: string) => {
+    setSelected(id);
+    const s = sources?.find((x) => x.id === id);
+    if (s?.kind === 'display') { setDisplayId(s.displayId ?? null); remember({ displayId: s.displayId ?? null }); }
+  };
+  const setCameraOn = (on: boolean) => { setCameraOnState(on); remember({ cameraOn: on }); };
+  const setMicOn = (on: boolean) => { setMicOnState(on); remember({ micOn: on }); };
+  const setCameraId = (id: string) => { setCameraIdState(id); remember({ cameraId: id, cameraLabel: deviceLabel(cams.devices, id) }); };
+  const setMicId = (id: string) => { setMicIdState(id); remember({ micId: id, micLabel: deviceLabel(mics.devices, id) }); };
+  const setSystemAudio = (on: boolean) => { setSystemAudioState(on); remember({ systemAudio: on }); };
+  const setFps = (v: 30 | 60) => { setFpsState(v); remember({ fps: v }); };
+  const setQuality = (v: 'standard' | 'high' | 'max') => { setQualityState(v); remember({ quality: v }); };
+  const setCountdown = (v: 0 | 3 | 5) => { setCountdownState(v); remember({ countdown: v }); };
 
   const loadSources = useCallback(async () => {
     setSources(null);
@@ -83,15 +127,22 @@ export function NewRecording(props: { initialKind?: Kind; onBack: () => void; on
   useEffect(() => {
     void loadSources();
     void api.backends().then(setBackends);
+    void api.appInfo().then((i) => setWayland(!!i.linuxWayland));
   }, [loadSources]);
 
-  const visible = (sources ?? []).filter((s) => (kind === 'window' ? s.kind === 'window' : s.kind === 'display'));
+  const visible = sourcesFor(kind, sources ?? []);
+  // A window stays unselected until the person picks one; a display starts on the one used last.
   useEffect(() => {
-    if (!visible.some((s) => s.id === selected)) setSelected(visible[0]?.id ?? null);
+    if (!visible.some((s) => s.id === selected)) setSelected(initialSource(kind, visible, displayId));
   }, [kind, sources]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { if (!cameraId && cams.devices[0]) setCameraId(cams.devices[0].deviceId); }, [cams.devices, cameraId]);
-  useEffect(() => { if (!micId && mics.devices[0]) setMicId(mics.devices[0].deviceId); }, [mics.devices, micId]);
+  // The saved camera and microphone, or the default ones when they are not connected (or not any more).
+  useEffect(() => {
+    if (cams.devices.length && !cams.devices.some((d) => d.deviceId === cameraId)) setCameraIdState(pickDevice(cams.devices, remembered.current.cameraId, remembered.current.cameraLabel));
+  }, [cams.devices, cameraId]);
+  useEffect(() => {
+    if (mics.devices.length && !mics.devices.some((d) => d.deviceId === micId)) setMicIdState(pickDevice(mics.devices, remembered.current.micId, remembered.current.micLabel));
+  }, [mics.devices, micId]);
 
   const stopPreviews = () => {
     for (const s of streams.current) for (const t of s.getTracks()) t.stop();
@@ -163,13 +214,23 @@ export function NewRecording(props: { initialKind?: Kind; onBack: () => void; on
   const effective = backend === 'web' || (backend === 'auto' && !native?.available) ? backends.find((b) => b.id === 'web') : native;
   const systemAudioSupported = !!effective?.capabilities.systemAudio;
   const source = visible.find((s) => s.id === selected);
+  const missing = missingChoice(kind, !!source, !!region);
+  // Linux under Wayland: no window recording, and no region on a screen whose place on the desktop is
+  // unknown. The notes above the list say why; there is nothing to pick that would change it.
+  const unavailable = (wayland && kind === 'window') || (kind === 'region' && !!source && !source.bounds);
 
   const start = async () => {
-    if (!source) return;
+    if (!source || missing || unavailable) return;
     setError(null);
     setStarting(true);
     const cam = cams.devices.find((d) => d.deviceId === cameraId);
     const mic = mics.devices.find((d) => d.deviceId === micId);
+    // The next setup starts from what this recording used (not which window or area: see RecordingSetup).
+    remember({
+      kind, ...(kind !== 'window' ? { displayId: source.displayId ?? null } : {}),
+      ...(cam ? { cameraId: cam.deviceId, cameraLabel: cam.label || null } : {}),
+      ...(mic ? { micId: mic.deviceId, micLabel: mic.label || null } : {}),
+    });
     const r = kind === 'region' && region && source.bounds
       ? { x: Math.round(region.x * source.bounds.w), y: Math.round(region.y * source.bounds.h), w: Math.round(region.w * source.bounds.w), h: Math.round(region.h * source.bounds.h) }
       : undefined;
@@ -224,7 +285,20 @@ export function NewRecording(props: { initialKind?: Kind; onBack: () => void; on
             <IconButton icon="refresh" label={t("Kaynakları yenile")} onClick={() => void loadSources()} />
           </div>
           {sources === null && <div className="loading-line" />}
-          {sources && visible.length === 0 && (
+          {wayland && kind === 'window' && (
+            <div className="note is-warning"><Icon name="warning" size={14} />
+              {t("Wayland oturumunda pencere kaydı yok: sistemin paylaşım penceresi uygulamalara pencerenin yerini ve fare imlecini vermiyor. Ekranı ya da bir bölgeyi kaydedin; pencere kaydı için oturumu X11 ile açın (giriş ekranında ör. \"Ubuntu on Xorg\").")}
+            </div>
+          )}
+          {wayland && kind !== 'window' && visible.length > 0 && (
+            <p className="muted small">{t("Wayland: ekranlar burada listelenir. Neyin paylaşılacağı kayıt başlarken sistemin penceresinde sorulur.")}</p>
+          )}
+          {kind === 'region' && source && !source.bounds && (
+            <div className="note is-warning"><Icon name="warning" size={14} />
+              {t("Bu ekranın masaüstündeki yeri bilinmiyor (Wayland, birden çok ekran); bölge seçilemez. Ekranın tamamını kaydedin.")}
+            </div>
+          )}
+          {sources && visible.length === 0 && !(wayland && kind === 'window') && (
             <div className="note is-warning"><Icon name="warning" size={14} />
               {perms?.screen === 'denied'
                 ? t("Ekran kaydı izni yok. Sistem Ayarları › Gizlilik ve Güvenlik › Ekran ve Sistem Ses Kaydı bölümünde Zeyvola'yı açın, sonra Zeyvola'yı yeniden başlatın. Zeyvola listede açık görünüyorsa (ör. bir güncellemeden sonra), onu \"–\" ile listeden kaldırıp yeniden izin verin.")
@@ -234,11 +308,11 @@ export function NewRecording(props: { initialKind?: Kind; onBack: () => void; on
             </div>
           )}
           {kind === 'region' && source ? (
-            <RegionPicker source={source} region={region} onChange={setRegion} others={visible} onSelect={setSelected} />
+            <RegionPicker source={source} region={region} onChange={setRegion} others={visible} onSelect={selectSource} />
           ) : (
             <div className="source-grid">
               {visible.map((s) => (
-                <button key={s.id} type="button" className={`source-card${s.id === selected ? ' is-on' : ''}`} onClick={() => setSelected(s.id)}>
+                <button key={s.id} type="button" className={`source-card${s.id === selected ? ' is-on' : ''}`} aria-pressed={s.id === selected} onClick={() => selectSource(s.id)}>
                   <span className="source-thumb">{s.thumbnail ? <img src={s.thumbnail} alt="" /> : <Icon name={s.kind === 'window' ? 'window' : 'screen'} size={28} />}</span>
                   <span className="source-name">{s.appIcon && <img src={s.appIcon} alt="" className="app-icon" />}{s.name}</span>
                 </button>
@@ -273,6 +347,8 @@ export function NewRecording(props: { initialKind?: Kind; onBack: () => void; on
               <p className="muted small">
                 {window.zeyvola.platform === 'darwin'
                   ? t("macOS’ta bilgisayarın kendi sesi bu sürümde kaydedilemiyor. Mikrofon, kamera ve ekran kaydı normal çalışır.")
+                  : window.zeyvola.platform === 'linux'
+                  ? t("Linux’ta bilgisayarın kendi sesi bu sürümde kaydedilemiyor. Mikrofon, kamera ve ekran kaydı normal çalışır.")
                   : t("Bu kayıt yönteminde bilgisayarın sesi kaydedilemiyor.")}
               </p>
             )}
@@ -281,12 +357,12 @@ export function NewRecording(props: { initialKind?: Kind; onBack: () => void; on
             <header><Icon name="sliders" size={16} /><strong>{t("Kalite")}</strong></header>
             <Segmented<'30' | '60'> size="sm" label={t("Kare hızı")} value={String(fps) as '30' | '60'} onChange={(v) => setFps(Number(v) as 30 | 60)} options={[{ value: '30', label: t("30 fps") }, { value: '60', label: t("60 fps") }]} />
             <Segmented<'standard' | 'high' | 'max'> size="sm" label={t("Kalite")} value={quality} onChange={setQuality} options={[{ value: 'standard', label: t("Standart") }, { value: 'high', label: t("Yüksek") }, { value: 'max', label: t("En yüksek") }]} />
-            <Segmented<'0' | '3' | '5'> size="sm" label={t("Geri sayım")} value={String(countdown) as '0' | '3' | '5'} onChange={(v) => setCountdown(Number(v))} options={[{ value: '0', label: t("Yok") }, { value: '3', label: t("3 sn") }, { value: '5', label: t("5 sn") }]} />
+            <Segmented<'0' | '3' | '5'> size="sm" label={t("Geri sayım")} value={String(countdown) as '0' | '3' | '5'} onChange={(v) => setCountdown(Number(v) as 0 | 3 | 5)} options={[{ value: '0', label: t("Yok") }, { value: '3', label: t("3 sn") }, { value: '5', label: t("5 sn") }]} />
           </div>
           <div className="nr-card">
             <header><Icon name="info" size={16} /><strong>{t("Kayıt yöntemi")}</strong></header>
             <Segmented<'auto' | 'native' | 'web'> size="sm" label={t("Yöntem")} value={backend} onChange={setBackend}
-              options={[{ value: 'auto', label: t("Otomatik") }, { value: 'native', label: t("Yerel"), disabled: !!native && !native.available }, { value: 'web', label: t("Yedek") }]} />
+              options={[{ value: 'auto', label: t("Otomatik") }, { value: 'native', label: t("Yerel"), unavailable: native && !native.available ? (native.reason || t("Yerel kayıt kullanılamıyor")) : undefined }, { value: 'web', label: t("Yedek") }]} />
             <div className="backend-info">
               {effective && (
                 <>
@@ -309,11 +385,15 @@ export function NewRecording(props: { initialKind?: Kind; onBack: () => void; on
               {permRow(t("Mikrofon"), 'microphone', 'microphone')}
             </div>
           )}
-          {error && <p className="note is-error"><Icon name="warning" size={14} />{error}</p>}
-          <Button variant="record" size="lg" icon="record" wide onClick={start} disabled={!source || starting || (kind === 'region' && !region)}>
-            {starting ? t("Kamera ve kayıt hazırlanıyor…") : t("Kaydı başlat")}
-          </Button>
-          <p className="muted small center">{t("Kayıt sırasında:")} <kbd className="kbd">{keyLabel(RECORDING_KEYS.stop)}</kbd> {t("bitir ·")} <kbd className="kbd">{keyLabel(RECORDING_KEYS.pause)}</kbd> {t("duraklat ·")} <kbd className="kbd">{keyLabel(RECORDING_KEYS.mark)}</kbd> {t("işaret")}</p>
+          {/* Stays at the bottom of the window however tall the column is (usage test, 2026-12-10:
+              at 1400×860 it was below the fold). */}
+          <div className="nr-start">
+            {error && <p className="note is-error"><Icon name="warning" size={14} />{error}</p>}
+            <Button variant="record" size="lg" icon="record" wide onClick={start} disabled={!!missing || unavailable || starting}>
+              {starting ? t("Kamera ve kayıt hazırlanıyor…") : missing === 'window' && !unavailable ? t("Bir pencere seçin") : t("Kaydı başlat")}
+            </Button>
+            <p className="muted small center">{t("Kayıt sırasında:")} <kbd className="kbd">{keyLabel(RECORDING_KEYS.stop)}</kbd> {t("bitir ·")} <kbd className="kbd">{keyLabel(RECORDING_KEYS.pause)}</kbd> {t("duraklat ·")} <kbd className="kbd">{keyLabel(RECORDING_KEYS.mark)}</kbd> {t("işaret")}</p>
+          </div>
         </aside>
       </div>
     </div>

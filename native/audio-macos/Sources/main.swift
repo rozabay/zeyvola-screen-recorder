@@ -9,6 +9,10 @@ import Foundation
 // The extraction code is shared with the recording helper (../recorder-macos/.../AudioExtract.swift).
 // This program records nothing, encodes no video, makes no network requests and links only
 // Foundation, AVFoundation and CoreMedia. Answers one JSON line (see AudioExtract).
+// Tests: ../Tests (swift test, against the binary build.sh makes); they are not part of it.
+
+// An app that is gone (stdout closed) must not turn a finished conversion into a SIGPIPE death.
+signal(SIGPIPE, SIG_IGN)
 
 let arguments = CommandLine.arguments
 if let i = arguments.firstIndex(of: "--extract-audio") {

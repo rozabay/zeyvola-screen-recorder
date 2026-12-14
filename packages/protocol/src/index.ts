@@ -36,6 +36,51 @@ export const CaptureConfig = z.object({
 });
 export type CaptureConfig = z.infer<typeof CaptureConfig>;
 
+/**
+ * The recording setup screen's last choices, kept in the app's settings so the next setup starts
+ * from them. Which window was picked, or which area of the screen, is not kept: that window may be
+ * closed by then and the area meant for something else. A device or display that is gone by the
+ * next setup is passed over for the default one (renderer/recording-setup.ts).
+ */
+export const RecordingSetup = z.object({
+  kind: z.enum(['display', 'window', 'region']),
+  /** The display picked for a display or region recording (the system's display id). */
+  displayId: z.string().max(64).nullable(),
+  cameraOn: z.boolean(),
+  /** Device ids can change (another computer, the browser data reset): the name is tried too. */
+  cameraId: z.string().max(512).nullable(),
+  cameraLabel: z.string().max(512).nullable(),
+  micOn: z.boolean(),
+  micId: z.string().max(512).nullable(),
+  micLabel: z.string().max(512).nullable(),
+  systemAudio: z.boolean(),
+  fps: z.union([z.literal(30), z.literal(60)]),
+  quality: z.enum(['standard', 'high', 'max']),
+  countdown: z.union([z.literal(0), z.literal(3), z.literal(5)]),
+});
+export type RecordingSetup = z.infer<typeof RecordingSetup>;
+
+export const DEFAULT_RECORDING_SETUP: RecordingSetup = {
+  kind: 'display', displayId: null,
+  cameraOn: true, cameraId: null, cameraLabel: null,
+  micOn: true, micId: null, micLabel: null,
+  systemAudio: true, fps: 60, quality: 'high', countdown: 3,
+};
+
+/**
+ * Reads a saved setup one choice at a time: a choice that is missing or no longer valid (a file
+ * from another version, edited by hand) falls back to its default, the others are kept.
+ */
+export function readRecordingSetup(raw: unknown): RecordingSetup {
+  const saved = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const out: Record<string, unknown> = { ...DEFAULT_RECORDING_SETUP };
+  for (const [key, schema] of Object.entries(RecordingSetup.shape)) {
+    const r = schema.safeParse(saved[key]);
+    if (r.success) out[key] = r.data;
+  }
+  return out as RecordingSetup;
+}
+
 export type CapturePhase = 'idle' | 'preparing' | 'countdown' | 'recording' | 'paused' | 'finishing' | 'error';
 
 /** A native recording helper: one small program per OS that talks the line protocol of helper-client.ts. */
@@ -57,6 +102,8 @@ export interface CaptureState {
 export interface CaptureResult {
   projectId: string;
   recordingId: string;
+  /** Why the recording stopped by itself (it is saved), shown once in the editor. */
+  notice?: string;
 }
 
 /** A recording rebuilt from its files after the recorder stopped unexpectedly. */
@@ -192,6 +239,11 @@ export interface AppInfo {
   suite?: 'smoke' | 'perf' | 'ui' | 'docs';
   /** Smoke only: also time exports at 1080p/4K, 30/60 fps (ZEYVOLA_SMOKE_EXPORT_MATRIX=1). */
   smokeExportMatrix?: boolean;
+  /**
+   * Linux in a Wayland session: screens are picked in the desktop portal's own dialog and windows
+   * cannot be recorded (apps/desktop/src/main/capture/sources.ts). Absent elsewhere.
+   */
+  linuxWayland?: boolean;
 }
 
 /** Test suites only: CPU time used so far by all of the app's processes. */
@@ -272,7 +324,8 @@ export const Schemas = {
   'export:write': ExportWrite,
   'export:end': z.object({ exportId: z.string().min(8).max(80), cancel: z.boolean().default(false) }),
   'shell:showItem': z.object({ path: z.string().min(1).max(4096) }),
-  'settings:set': z.object({ language: z.enum(['auto', 'tr', 'en']) }),
+  'settings:set': z.object({ language: z.enum(['auto', 'tr', 'en', 'pt']) }),
+  'settings:setRecordingSetup': RecordingSetup,
   'media:importVideo': z.object({ id: ProjectId, token: z.string().regex(/^pick_[a-f0-9]{16}$/) }),
   'media:discardImport': z.object({ id: ProjectId, recordingId: z.string().regex(/^imp_[a-f0-9]{12}$/) }),
   'capture:dismissRecovery': z.object({ recordingId: z.string().regex(/^rec_[A-Za-z0-9-]{8,64}$/) }),

@@ -10,4 +10,10 @@ Bilgisayardan eklenen bir videonun sesini (ör. telefon ve kamera videolarındak
 pnpm native:audio   # → native/audio-macos/bin/zeyvola-audio
 ```
 
+Testler (Swift Testing, dış bağımlılık yok), `build.sh`'in ürettiği `bin/zeyvola-audio`'yu uygulamanın çalıştırdığı gibi çalıştırır: AAC → Opus, Opus'a dokunulmaması, sessiz ve bozuk dosyalar, kullanım hataları, başarısız dönüşümün dosya bırakmaması, stdout kapalıyken temiz çıkış. Ses çıkarma mantığının kendisi kayıt yardımcısının testlerindedir (ortak dosya).
+
+```bash
+bash native/audio-macos/build.sh && cd native/audio-macos && swift test
+```
+
 Uygulama paketinde `Contents/Resources/bin/zeyvola-audio` olarak bulunur; `tools/codec-audit.mjs` bağlı çerçeveleri ve video codec izlerini denetler.

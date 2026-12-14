@@ -31,6 +31,8 @@ tests/real-capture/.build/
 *.pkg
 *.exe
 *.msi
+*.deb
+*.AppImage
 *.zip
 *.tar.gz
 *.tgz

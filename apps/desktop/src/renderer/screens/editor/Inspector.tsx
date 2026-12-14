@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  BACKGROUND_PRESETS, DEFAULT_CAMERA_MOVE, DEFAULT_CAMERA_SPLIT, MAGNIFIER_LIMITS, activeVariant, addCameraMoveAt, setCameraMovePosition, layoutSegments, presetTransition, removeCameraLayout,
+  BACKGROUND_PRESETS, CAMERA_ZOOM_SCALE, DEFAULT_CAMERA_MOVE, cameraZoomScaleOf, DEFAULT_CAMERA_SPLIT, MAGNIFIER_LIMITS, activeVariant, addCameraMoveAt, setCameraMovePosition, layoutSegments, presetTransition, removeCameraLayout,
   removeMagnifier, removePrivacy, removeSegment, removeZoom, resolvedBaseCamera, resolvedFrameStyle, setAudio, setStyle, setSyncOffset,
   setZoomSensitivity, timelineToSource, updateCameraLayout, updateMagnifier, updatePrivacy, updateVariant, updateZoom,
   type Background, type CameraLayout, type CameraShape, type DeepPartial, type Easing, type MagnifierShape, type MagnifierStyle,
@@ -352,6 +352,7 @@ function CameraTab({ store }: { store: EditorStore }) {
   const playhead = useEditor(store, (s) => s.settledPlayhead);
   const variant = activeVariant(project);
   const base = resolvedBaseCamera(project, variant);
+  const onZoom = project.style.cameraOnZoom;
   const hasCamera = Object.values(project.recordings).some((r) => r.sources.camera);
   if (!hasCamera) return <p className="note"><Icon name="info" size={14} />{t("Bu projedeki kayıtlarda kamera görüntüsü yok.")}</p>;
   const setBase = (patch: Partial<CameraLayout>, commit?: boolean) =>
@@ -375,6 +376,14 @@ function CameraTab({ store }: { store: EditorStore }) {
     <>
       <Section title={t("Varsayılan düzen · {name}", { name: variant.name })}>
         <CameraFields layout={base} onChange={setBase} />
+      </Section>
+      <Section title={t("Zoom sırasında")}>
+        <Toggle label={t("Zoom'da kamerayı küçült")} hint={t("Zoom başlarken kamera küçülür, zoom bitince eski boyutuna döner.")}
+          checked={onZoom.shrink} onChange={(shrink) => store.apply((p) => setStyle(p, { cameraOnZoom: { shrink } }))} />
+        {onZoom.shrink && (
+          <Slider label={t("Zoom'daki boyut")} value={cameraZoomScaleOf(onZoom)} min={CAMERA_ZOOM_SCALE.min} max={CAMERA_ZOOM_SCALE.max}
+            onChange={(scale) => store.apply((p) => setStyle(p, { cameraOnZoom: { scale } }), { coalesce: 'cam-zoom' })} format={pct} />
+        )}
       </Section>
       <Section title={t("Dinamik kamera")}>
         <p className="muted small">{t("Her kamera hareketinin iki konumu vardır: 1. konum kameranın başladığı yer, 2. konum gideceği yer. Zaman çizelgesinde bir ana basarak hareket ekleyin, sonra önizlemede 2. konumu seçin. Aralık bitince kamera eski yerine döner.")}</p>

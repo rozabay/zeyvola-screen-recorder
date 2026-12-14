@@ -2,6 +2,8 @@
 // captures nothing. Mode (argv[2]): normal | deny-screen | crash-after-go | silent | interrupt | crash-with-files
 //   crash-with-files: on "go" writes a session.jsonl and placeholder files into outDir like the
 //   real helper does, adds "mark" lines, and dies on "stop" (before reporting "stopped").
+//   slow-cancel: on "cancel" answers at once but still writes to its files for 300 ms before it
+//   exits (the real helper's writers and capture streams wind down after the answer).
 // `--probe-files <dir>` answers with the files listed in <dir>/fake-probe.json.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -79,7 +81,14 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       break;
     case 'cancel':
       send({ type: 'cancelled' });
-      process.exit(0);
+      if (mode === 'slow-cancel') {
+        setTimeout(() => {
+          mkdirSync(prepared.outDir, { recursive: true });
+          writeFileSync(join(prepared.outDir, 'screen.mp4'), 'last frames');
+          process.exit(0);
+        }, 300);
+      } else process.exit(0);
   }
 });
-process.stdin.on('end', () => process.exit(0));
+// slow-cancel keeps going for its 300 ms even though the app closes stdin right after "cancel".
+process.stdin.on('end', () => { if (mode !== 'slow-cancel') process.exit(0); });

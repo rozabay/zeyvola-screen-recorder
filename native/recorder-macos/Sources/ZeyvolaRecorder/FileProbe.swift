@@ -35,7 +35,9 @@ enum FileProbe {
         var result: Result<T, Error> = .failure(RecorderError("probe", "not loaded"))
     }
 
-    /// Loads an asset property synchronously (the probe runs before the app's run loop).
+    /// Loads an asset property synchronously (the probe runs before the app's run loop). It
+    /// blocks until a Swift task finishes: call it from the main thread, as main.swift does,
+    /// never from a task (it would hold a thread that task may need).
     private static func load<T>(_ work: @escaping @Sendable () async throws -> T) -> Result<T, Error> {
         let semaphore = DispatchSemaphore(value: 0)
         let box = Box<T>()

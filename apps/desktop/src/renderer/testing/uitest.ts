@@ -24,7 +24,8 @@ import { Mp4Writer } from '@zeyvola/media-web';
 import { PROFILE, DIST } from '../../shared/distribution';
 import { api } from '../api';
 import { renderStill } from '../export/exporter';
-import { colorDistance, darkBands, findSquare, isFound, meanColor, type Pixels, type SquareFound } from './frame-measure';
+import { colorDistance, darkBands, findSquare, findTestWindow, isFound, meanColor, type Pixels, type SquareFound, type WindowFound } from './frame-measure';
+import { TEST_WINDOW } from '../../shared/test-window';
 import type { EditorStore } from '../state/editor-store';
 import { avcProfileName, compareFrames, mp4Tracks, sharpness } from './mp4-stats';
 import { t } from '../i18n';
@@ -60,6 +61,14 @@ export async function runUiTest(): Promise<unknown> {
   const env = await invoke<{ realCapture: boolean; only: string | null; expectRoute: string | null }>('smoke:realRecording', { op: 'env' });
   /** ZEYVOLA_UITEST_ONLY=export: only the project list and the export steps (CI's extra runs). */
   const editing = env.only !== 'export';
+  // ZEYVOLA_UITEST_ONLY=window (with ZEYVOLA_TEST_REAL_CAPTURE=1): only the recording of the test
+  // window. Nothing else on the screen is recorded, so it can run on a computer in use (macOS: the
+  // app needs the screen recording permission).
+  if (env.only === 'window') {
+    if (env.realCapture) await step(WINDOW_STEP, () => recordTestWindow(shots));
+    else checks.push({ name: WINDOW_STEP, ok: false, detail: 'ZEYVOLA_TEST_REAL_CAPTURE=1 gerekli' });
+    return { suite: 'ui', ok: passed(checks), checks, shots, dist: DIST, only: env.only };
+  }
   const sample = await createSampleProject(8, 'Arayüz testi', recordLikeBrowser);
   const fileBase = () => currentEditor(sample.id)!.store.getState().mediaBase;
 
@@ -76,6 +85,16 @@ export async function runUiTest(): Promise<unknown> {
     return `${cards.length} proje kartı: ${cards[0]}`;
   });
   if (!opened) return { suite: 'ui', ok: false, checks, shots, dist: DIST };
+  // Usage test 2026-12-10: after the app was killed mid-recording, the next start did not recover
+  // the recording. The recovery reads the project while the project list loads, and the list's
+  // rescan emptied the store's lookup first ("project not found"). Opening a project failed alike.
+  await step('Proje listesi yenilenirken proje açılır (açılıştaki kayıt kurtarması da projeyi böyle okur)', async () => {
+    for (let i = 1; i <= 5; i++) {
+      const [list, again] = await Promise.all([api.listProjects(), api.openProject(sample.id)]);
+      expect(again.id === sample.id && list.some((p) => p.id === sample.id), `deneme ${i}: açılan ${again.id}, listede ${list.length} proje`);
+    }
+    return '5 deneme, hepsi açıldı';
+  });
   const { store } = currentEditor(sample.id)!;
   const autoZooms = () => store.project.zooms.filter((z) => z.origin === 'auto').length;
   const manualZooms = () => store.project.zooms.filter((z) => z.origin === 'manual').length;
@@ -145,7 +164,7 @@ export async function runUiTest(): Promise<unknown> {
     expect(await until(() => store.project.sequence.segments.length === before, 2000), 'geri al bölmeyi kaldırmadı');
   });
 
-  // Windows shows its own shortcut names: Ctrl, Alt, Shift — never the Mac's ⌘ ⌥ ⇧ (CLAUDE.md user
+  // Windows shows its own shortcut names: Ctrl, Alt, Shift — never the Mac's ⌘ ⌥ ⇧ (user
   // decision 2026-11-13). Every visible text, accessible name and tooltip of the editor is read.
   if (editing && window.zeyvola?.platform === 'win32') await step('Windows kısayolları: ⌘ ⌥ ⇧ görünmez, Ctrl yazılır; Ctrl+Z gerçekten geri alır', async () => {
     const labels = all('button, [role="radio"], [title], kbd, .kbd, .shortcut').flatMap((el) => [text(el), el.getAttribute('aria-label') ?? '', el.getAttribute('title') ?? '']).filter(Boolean);
@@ -520,6 +539,80 @@ export async function runUiTest(): Promise<unknown> {
         detail: `${rc.source?.displayAspect ? `kareler ${screen.width}×${screen.height}, saklanan oran ${rc.source.displayAspect.toFixed(4)} · ` : ''}ekran ${display.w}×${display.h} (ölçek ${display.scale}), istenen (ideal) ${display.w * display.scale}×${display.h * display.scale}, kaynak kaydı (getSettings) ${rc.source?.width}×${rc.source?.height}, video ${screen.width}×${screen.height}, kenar bantları ${screen.bars ? `sol ${screen.bars.left} sağ ${screen.bars.right} üst ${screen.bars.top} alt ${screen.bars.bottom} px` : 'ölçülemedi'}`,
       });
     }
+    // The source chosen in the app is the one recorded: a window of known colours (shared/test-window.ts)
+    // must fill the recording, without the screen around it. Windows CI recorded the first display
+    // whatever was chosen until 2026-12-10 (main.ts: Chromium's stand-in screen picker).
+    await step(WINDOW_STEP, () => recordTestWindow(shots));
+  }
+
+  // Recordings that end without a recording, through the same Chromium path (CI on Windows).
+  if (editing && env.realCapture) {
+    const display = (await api.sources()).find((s) => s.kind === 'display');
+    const config = (sourceId: string, projectName: string) => ({
+      projectName, target: { kind: 'display' as const, sourceId, displayId: display?.displayId, label: display?.name ?? '' },
+      cameraDeviceId: null, cameraLabel: null, micDeviceId: null, micLabel: null,
+      systemAudio: false, fps: 30 as const, quality: 'standard' as const, countdown: 0, backend: 'web' as const,
+    });
+    const projectNamed = async (name: string) => (await api.listProjects()).find((p) => p.name === name);
+    // Usage test, 2026-12-10: a cancelled recording left its files and an empty project behind.
+    await step('Kayıt iptali: kayıt sürerken İptal, kaydı ve onun için açılan projeyi diskten siler; uygulama hemen yeni kayda hazır', async () => {
+      expect(display, 'kaydedilecek ekran listede yok');
+      await api.startCapture(config(display!.id, 'İptal testi'));
+      const recording = await untilAsync(async () => (await api.captureState()).phase === 'recording', 30_000);
+      expect(recording, `kayıt başlamadı: ${(await api.captureState()).phase}`);
+      await sleep(1500);
+      await api.cancelCapture();
+      const s = await api.captureState();
+      expect(s.phase === 'idle' && !s.message, `iptalden sonra ${s.phase}${s.message ? `: ${s.message}` : ''}`);
+      const project = await projectNamed('İptal testi');
+      expect(!project, `iptal edilen kaydın projesi duruyor (${project?.recordings} kayıt, ${project?.sizeBytes} bayt)`);
+      return `iptal sonrası ${s.phase}, proje kalmadı`;
+    });
+    await step('Kayıt başlamadan Bitir: kaydedilmediği sade Türkçeyle söylenir, proje kalmaz', async () => {
+      const starting = api.startCapture(config(display!.id, 'Erken bitirme testi')).catch((e: Error) => e);
+      const r = await api.stopCapture();
+      await starting;
+      const s = await api.captureState();
+      expect(r === null, 'başlamamış kayıt kaydedildi');
+      expect(s.phase === 'idle' && s.message === 'Kayıt başlamadan durduruldu; kaydedilmedi.', `durum ${s.phase}: "${s.message ?? ''}"`);
+      expect(!(await projectNamed('Erken bitirme testi')), 'başlamamış kaydın projesi duruyor');
+      await api.dismissCaptureError();
+      const after = await api.captureState();
+      expect(after.phase === 'idle' && !after.message, `bildirim kapatılınca "${after.message ?? ''}"`);
+      return `"${s.message}"`;
+    });
+    // Usage test, 2026-12-10: Bitir about 0.2 s into a recording showed a raw English helper message.
+    await step('Kayıt başlar başlamaz Bitir: ya oynatılabilir bir kayıt ya da "çok kısaydı" bildirimi; hata yok, boş proje yok', async () => {
+      await api.startCapture(config(display!.id, 'Çok kısa kayıt testi'));
+      const recording = await untilAsync(async () => (await api.captureState()).phase === 'recording', 30_000);
+      expect(recording, `kayıt başlamadı: ${(await api.captureState()).phase}`);
+      const r = await api.stopCapture().catch((e: Error) => e);
+      const s = await api.captureState();
+      expect(!(r instanceof Error) && s.phase === 'idle', `durum ${s.phase}: "${r instanceof Error ? r.message : s.message ?? ''}"`);
+      const project = await projectNamed('Çok kısa kayıt testi');
+      if (r && !(r instanceof Error)) {
+        expect(project?.recordings === 1, `kaydedilen kısa kayıt projede yok (${project?.recordings ?? 'proje yok'})`);
+        const rec = parseProject((await api.openProject(r.projectId)).json).recordings[r.recordingId];
+        expect(!!rec?.sources.screen, 'kaydedilen kısa kaydın ekran görüntüsü yok');
+        return `kaydedildi: ${(rec!.duration / TICKS_PER_SECOND).toFixed(2)} sn`;
+      }
+      expect(s.message === 'Kayıt çok kısaydı; kaydedilmedi.', `bildirim: "${s.message ?? ''}"`);
+      expect(!project, 'kaydedilmeyen kısa kaydın projesi duruyor');
+      await api.dismissCaptureError();
+      return `"${s.message}"`;
+    });
+    await step('Kayıt başlatılamazsa (ekran artık yok): hata sade ve Türkçe, kapatınca uygulama yeniden kayda hazır', async () => {
+      const failed = await api.startCapture(config('screen:999999:0', 'Hata testi')).then(() => null, (e: Error) => e);
+      expect(failed, 'olmayan bir ekranla kayıt başladı');
+      expect(!/invoking|Error:/.test(failed!.message), `teknik önek: ${failed!.message}`);
+      const s = await api.captureState();
+      expect(s.phase === 'error' && s.message === 'Seçilen kaynak artık mevcut değil.', `durum ${s.phase}: "${s.message ?? ''}"`);
+      await api.dismissCaptureError();
+      const after = await api.captureState();
+      expect(after.phase === 'idle', `hata kapatılınca ${after.phase}`);
+      expect(!(await projectNamed('Hata testi')), 'başlatılamayan kaydın projesi duruyor');
+      return `"${s.message}"`;
+    });
   }
 
   return { suite: 'ui', ok: passed(checks), knownIssues: checks.filter((c) => !c.ok && c.known).length, checks, shots, dist: DIST, ...(env.only ? { only: env.only } : {}), ...(exportFacts ? { exportFacts } : {}), ...(mp4Unavailable ? { mp4Unavailable } : {}), ...(realCapture ? { realCapture } : {}) };
@@ -628,15 +721,73 @@ interface RealCapture {
  * the recording screen does, without camera or microphone: this run has no fake devices (they would
  * replace the screen with Chromium's test pattern, main.ts) and a CI machine has no real ones; the
  * microphone path is the smoke test's. An outside driver
- * (tests/real-capture-web/windows-clicks.ps1) clicks while the "recording" marker exists; its
- * clicks must come back in the cursor log at the same place. A black or empty picture fails.
+ * (tests/real-capture-web/windows-clicks.ps1; linux-pointer.py on X11, which only moves the pointer)
+ * clicks while the "recording" marker exists; its clicks must come back in the cursor log at the
+ * same place. A black or empty picture fails.
  */
+const WINDOW_STEP = 'Gerçek kayıt, seçilen pencere: yalnızca o pencere kaydedilir (bilinen renkli sınama penceresi; ekranın geri kalanı değil)';
+
+/** Records the test window as a single-window source and finds it in the recording. */
+async function recordTestWindow(shots: string[]): Promise<string> {
+  const expect = (cond: unknown, message: string): void => { if (!cond) throw new Error(message); };
+  const win = await invoke<{ sourceId: string; title: string }>('smoke:realRecording', { op: 'testWindow', open: true });
+  try {
+    const sources = await api.sources();
+    const src = sources.find((s) => s.id === win.sourceId);
+    expect(src, `sınama penceresi (${win.sourceId}) kaynak listesinde yok; pencereler: ${sources.filter((s) => s.kind === 'window').map((s) => `${s.id} "${s.name}"`).join(', ') || 'yok'}`);
+    await api.startCapture({
+      projectName: 'Pencere kaydı', target: { kind: 'window', sourceId: src!.id, label: src!.name },
+      cameraDeviceId: null, cameraLabel: null, micDeviceId: null, micLabel: null,
+      systemAudio: false, fps: 30, quality: 'standard', countdown: 0, backend: 'web',
+    });
+    const recording = await untilAsync(async () => (await api.captureState()).phase === 'recording', 30_000);
+    const state = await api.captureState();
+    expect(recording, `kayıt başlamadı: ${state.phase}${state.message ? ` (${state.message})` : ''}`);
+    await sleep(3000);
+    const result = await api.stopCapture();
+    expect(result, 'kayıt durdurulunca sonuç gelmedi');
+    const opened = await api.openProject(result!.projectId);
+    const file = parseProject(opened.json).recordings[result!.recordingId]?.sources.screen?.file;
+    expect(file, 'kayıtta ekran dosyası yok');
+    shots.push(await invoke<string>('smoke:realRecording', { op: 'keep', projectId: opened.id, path: file!, as: `gercek-kayit-pencere.${file!.split('.').pop()}` }));
+    // MediaRecorder's WebM has no index, so a seek may land elsewhere: the first moment that shows it.
+    // A frame without the mark is kept only until one with it turns up: on a slow machine the test
+    // window may still show its bare background in the first frames (its page not painted yet).
+    const tried: string[] = [];
+    let found: WindowFound | null = null;
+    let size = '';
+    for (const at of [1.5, 1, 2, 2.5, 2.8]) {
+      try {
+        const g = await grabFrame(mediaUrl(opened.mediaBase, file!), at);
+        const f = findTestWindow(g.px, TEST_WINDOW);
+        size = `${g.px.width}×${g.px.height}`;
+        tried.push(`${at} sn: ${'reason' in f ? f.reason : `kaplama ${f.cover}${f.mark ? '' : ', işaret yok'}`}`);
+        if (!('reason' in f)) { found = f; if (f.mark) break; }
+      } catch (e) {
+        tried.push(`${at} sn: ${(e as Error).message}`);
+      }
+    }
+    expect(found, `pencere kayıtta bulunamadı (${tried.join(' · ')})`);
+    const f = found!;
+    const m = TEST_WINDOW.mark;
+    const where = `kare ${size} · pencere x ${f.fx.toFixed(3)} y ${f.fy.toFixed(3)} g ${f.fw.toFixed(3)} y ${f.fh.toFixed(3)} · kaplama ${f.cover} · en/boy ${f.aspect} · doluluk ${f.fill}${f.mark ? ` · işaret ${f.mark.cx.toFixed(3)}, ${f.mark.cy.toFixed(3)}` : ''}`;
+    expect(f.cover > 0.8, `kayıt pencereden fazlasını gösteriyor; seçilen pencere değil, ekran kaydedilmiş: ${where}`);
+    expect(Math.abs(f.aspect / (TEST_WINDOW.width / TEST_WINDOW.height) - 1) < 0.04, `pencerenin en/boy oranı ${f.aspect} (${TEST_WINDOW.width / TEST_WINDOW.height} olmalı): ${where}`);
+    expect(f.fill > 0.9, `pencerenin içi başka şey gösteriyor: ${where}`);
+    expect(f.mark && Math.abs(f.mark.cx - (m.fx + m.fw / 2)) < 0.05 && Math.abs(f.mark.cy - (m.fy + m.fh / 2)) < 0.05, `turuncu işaret yerinde değil: ${where} (${tried.join(' · ')})`);
+    return where;
+  } finally {
+    await invoke('smoke:realRecording', { op: 'testWindow', open: false });
+  }
+}
+
 async function recordScreen(shots: string[]): Promise<RealCapture> {
   const expect = (cond: unknown, message: string): void => { if (!cond) throw new Error(message); };
   const backends = await api.backends();
   const web = backends.find((b) => b.id === 'web');
-  const display = (await api.sources()).find((s) => s.kind === 'display');
-  expect(display, 'kaydedilecek ekran listede yok');
+  const listed = await api.sources();
+  const display = listed.find((s) => s.kind === 'display');
+  expect(display, `kaydedilecek ekran listede yok (liste: ${listed.map((s) => `${s.kind} ${s.id}`).join(', ') || 'boş'})`);
   const devices = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).map((d) => d.kind);
   await api.startCapture({
     projectName: 'Gerçek kayıt', target: { kind: 'display', sourceId: display!.id, displayId: display!.displayId, label: display!.name },

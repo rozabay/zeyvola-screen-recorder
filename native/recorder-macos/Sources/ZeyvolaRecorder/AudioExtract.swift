@@ -81,6 +81,7 @@ enum AudioExtract {
         return out
     }
 
+    /// Blocks until a Swift task finishes, like FileProbe.load: main thread only, never a task.
     private static func firstAudioTrack(_ asset: AVURLAsset) -> (AVAssetTrack, CMFormatDescription)? {
         let done = DispatchSemaphore(value: 0)
         var found: (AVAssetTrack, CMFormatDescription)?

@@ -1,8 +1,8 @@
 # Lisans envanteri (otomatik)
 
-Üretildi: 2026-11-17T22:56:18.030Z · `node tools/license-inventory.mjs`
+Üretildi: 2026-12-10T01:50:50.827Z · `node tools/license-inventory.mjs`
 
-Toplam 72 paket · izinli 67 · koşullu 5 · engel 0 · belirsiz 0
+Toplam 84 paket · izinli 79 · koşullu 5 · engel 0 · belirsiz 0
 
 Bu tablo paket meta verisine dayanır. Dağıtıma girecek bileşenlerin lisansı, yayın öncesi kullanılan sürümün LICENSE dosyasından ayrıca doğrulanır.
 
@@ -18,6 +18,11 @@ Platform sütunu dolu olanlar yalnızca o sistemde kurulan derleme araçlarıdı
 
 | Paket | Sürüm | Lisans | LICENSE dosyası | Kullanım | Sınıf | Platform |
 |---|---|---|---|---|---|---|
+| @babel/helper-string-parser | 7.29.17 | MIT | var | dolaylı | izinli | — |
+| @babel/helper-validator-identifier | 7.29.17 | MIT | var | dolaylı | izinli | — |
+| @babel/parser | 7.29.18 | MIT | var | dolaylı | izinli | — |
+| @babel/types | 7.29.18 | MIT | var | dolaylı | izinli | — |
+| @bcoe/v8-coverage | 1.0.2 | MIT | var | dolaylı | izinli | — |
 | @electron-internal/extract-zip | 1.0.5 | BSD-2-Clause | yok | dolaylı | izinli | — |
 | @electron/get | 5.1.0 | MIT | var | dolaylı | izinli | — |
 | @esbuild/darwin-arm64 | 0.28.2 | MIT | yok | dolaylı | izinli | darwin/arm64 |
@@ -42,14 +47,18 @@ Platform sütunu dolu olanlar yalnızca o sistemde kurulan derleme araçlarıdı
 | @typescript/typescript-darwin-arm64 | 7.0.2 | Apache-2.0 | var | dolaylı | izinli | darwin/arm64 |
 | @typescript/typescript-linux-x64 | 7.0.2 | Apache-2.0 | var | dolaylı | izinli | linux/x64 |
 | @typescript/typescript-win32-x64 | 7.0.2 | Apache-2.0 | var | dolaylı | izinli | win32/x64 |
+| @vitest/coverage-v8 | 5.0.5 | MIT | var | geliştirme | izinli | — |
+| @vitest/istanbul-lib-coverage | 1.0.2 | MIT | var | dolaylı | izinli | — |
+| @vitest/istanbul-lib-report | 1.0.2 | MIT | var | dolaylı | izinli | — |
 | @vitest/mocker | 5.0.5 | MIT | var | dolaylı | izinli | — |
 | @vitest/spy | 5.0.5 | MIT | var | dolaylı | izinli | — |
 | assertion-error | 2.0.1 | MIT | var | dolaylı | izinli | — |
+| ast-v8-to-istanbul | 1.0.8 | MIT | var | dolaylı | izinli | — |
 | chai | 6.3.0 | MIT | var | dolaylı | izinli | — |
 | csstype | 3.2.3 | MIT | var | dolaylı | izinli | — |
 | debug | 4.4.3 | MIT | var | dolaylı | izinli | — |
 | detect-libc | 2.1.2 | Apache-2.0 | var | dolaylı | izinli | — |
-| electron | 44.8.0 | MIT | var | geliştirme | izinli | — |
+| electron | 44.12.2 | MIT | var | geliştirme | izinli | — |
 | env-paths | 3.0.0 | MIT | var | dolaylı | izinli | — |
 | es-module-lexer | 2.3.2 | MIT | var | dolaylı | izinli | — |
 | esbuild | 0.28.2 | MIT | var | geliştirme | izinli | — |
@@ -58,12 +67,14 @@ Platform sütunu dolu olanlar yalnızca o sistemde kurulan derleme araçlarıdı
 | fdir | 6.5.0 | MIT | var | dolaylı | izinli | — |
 | fsevents | 2.3.3 | MIT | var | dolaylı | izinli | darwin |
 | graceful-fs | 4.2.11 | ISC | var | dolaylı | izinli | — |
+| js-tokens | 10.0.2 | MIT | var | dolaylı | izinli | — |
 | lightningcss | 1.33.0 | MPL-2.0 | var | dolaylı | koşullu | — |
 | lightningcss-darwin-arm64 | 1.33.0 | MPL-2.0 | var | dolaylı | koşullu | darwin/arm64 |
 | lightningcss-linux-x64-gnu | 1.33.0 | MPL-2.0 | var | dolaylı | koşullu | linux/x64 |
 | lightningcss-linux-x64-musl | 1.33.0 | MPL-2.0 | var | dolaylı | koşullu | linux/x64 |
 | lightningcss-win32-x64-msvc | 1.33.0 | MPL-2.0 | var | dolaylı | koşullu | win32/x64 |
 | magic-string | 1.4.3 | MIT | var | dolaylı | izinli | — |
+| magicast | 0.5.5 | MIT | var | dolaylı | izinli | — |
 | ms | 2.1.3 | MIT | var | dolaylı | izinli | — |
 | nanoid | 3.3.20 | MIT | var | dolaylı | izinli | — |
 | obug | 3.0.0 | MIT | var | dolaylı | izinli | — |
@@ -82,6 +93,7 @@ Platform sütunu dolu olanlar yalnızca o sistemde kurulan derleme araçlarıdı
 | tinybench | 6.2.2 | MIT | var | dolaylı | izinli | — |
 | tinyexec | 1.3.1 | MIT | var | dolaylı | izinli | — |
 | tinyglobby | 0.2.17 | MIT | var | dolaylı | izinli | — |
+| tinyrainbow | 3.2.1 | MIT | var | dolaylı | izinli | — |
 | typescript | 7.0.2 | Apache-2.0 | var | geliştirme | izinli | — |
 | undici | 7.30.1 | MIT | var | dolaylı | izinli | — |
 | undici-types | 7.24.6 | MIT | var | dolaylı | izinli | — |
@@ -96,7 +108,7 @@ Platform sütunu dolu olanlar yalnızca o sistemde kurulan derleme araçlarıdı
 | Bileşen | Lisans | Kaynak | Not |
 |---|---|---|---|
 | Electron ikili dosyası (Chromium, Node; OpenH264, libvpx, libaom, dav1d, Opus içinde derlenmiş) | MIT + LICENSES.chromium.html | electron/electron, resmi sürüm zip’i (SHA-256 doğrulamalı) | Her pakette o platformun LICENSE ve LICENSES.chromium.html dosyası bulunur (tools/codec-audit.mjs denetler) |
-| FFmpeg (libffmpeg.dylib / ffmpeg.dll) | LGPL-2.1+ (LICENSES.chromium.html, “ffmpeg”) | Electron’un resmi ffmpeg-v<sürüm>-<platform>-<mimari>.zip derlemesi | Paketlerde tescilli codec’siz derleme kullanılır (H.264/AAC çözücüsü yok). Dinamik bağlı; kaynak teklifi: FFMPEG-LGPL.md. Geliştirme ortamındaki node_modules/electron hâlâ tescilli codec’li derlemeyi içerir |
+| FFmpeg (libffmpeg.dylib / ffmpeg.dll / libffmpeg.so) | LGPL-2.1+ (LICENSES.chromium.html, “ffmpeg”) | Electron’un resmi ffmpeg-v<sürüm>-<platform>-<mimari>.zip derlemesi | Paketlerde tescilli codec’siz derleme kullanılır (H.264/AAC çözücüsü yok). Dinamik bağlı; kaynak teklifi: FFMPEG-LGPL.md. Geliştirme ortamındaki node_modules/electron hâlâ tescilli codec’li derlemeyi içerir |
 | macOS sistem çerçeveleri (VideoToolbox, AudioToolbox, AVFoundation, ScreenCaptureKit) | Apple macOS lisansı | macOS | Uygulamayla dağıtılmaz; H.264/AAC yalnızca bunlarla kodlanır (yayımlanan A dağıtımında macOS kayıt yardımcısı ve MP4 dışa aktarma; 2026-11-13’ten beri B’de de MP4 dışa aktarma). AVC bildirimi: macOS SLA §14 D |
 | Mantle, ReactiveObjC (macOS; Electron Framework bunlara bağlı) | MIT (Mantle: Proton bölümleri BSD) | Mantle/Mantle, ReactiveCocoa/ReactiveObjC 3.1.0 | Electron’un Chromium bildiriminde yok; metinler tools/notices-supplement/ içinden pakete girer |
 | d3dcompiler_47.dll (Windows) | Microsoft, Windows SDK dağıtılabilir kodu | Electron Windows zip’i | Pakette olduğu sürece son kullanıcı koşulları ilk açılışta kabul ettirilir (MICROSOFT-D3DCOMPILER-TERMS.txt); metnin hukuki incelemesi ve Microsoft’u tazmin yükümlülüğü için lisans verenin kararı bekliyor (tools/windows-terms.json, boşken yayın engeli). DLL’siz dağıtım seçeneği tools/windows-test ile gerçek Windows’ta denenecek |

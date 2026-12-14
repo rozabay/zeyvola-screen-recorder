@@ -35,55 +35,46 @@
 //       video: one NV12 frame (width × height × 3 / 2 bytes) · audio: 16-bit stereo PCM, interleaved
 //     After "end" it finishes the file and answers {"type":"done","frames":<n>,"profile":…}. Any failure:
 //       {"type":"error","stage":"<step>","hr":"0x…"} and exit code 1; the app deletes the file.
-//     stdin closing without "end" (export cancelled) leaves the file unfinished and exits with 2.
+//     stdin closing without "end" (export cancelled, or the app gone) leaves the file unfinished
+//     and exits with 2.
 //
 //   zeyvola-win.exe --encode-probe <out.mp4>
 //     The same set-up at 320×180, two frames and 0.1 s of sound, finished and deleted: tells the
 //     app before an export whether this Windows can write MP4 this way ({"type":"done"} or error).
 //
+// When the app goes away its pipes close: --input and --encode-mp4 see stdin end and exit, and a
+// line written to a closed stdout is dropped (never an error that stops the helper).
+//
 // Built without any C runtime or third-party headers: win-api.h declares the Windows functions
-// used, and only Windows system DLLs are linked (import definitions in imports/*.def).
+// used, and only Windows system DLLs are linked (import definitions in imports/*.def). The parts
+// that do not call Windows are in helper-core.h, where tests/ runs them on any machine.
 #include "win-api.h"
 
 // ─── tiny runtime (no CRT) ───────────────────────────────────────────────────
-
-static HANDLE out_handle;
 
 // The compiler may emit calls to these for struct initialisation and copies.
 void *memset(void *d, int c, size_t n) { unsigned char *p = d; while (n--) *p++ = (unsigned char)c; return d; }
 void *memcpy(void *d, const void *s, size_t n) { unsigned char *a = d; const unsigned char *b = s; while (n--) *a++ = *b++; return d; }
 
-static void write_all(HANDLE h, const char *s, DWORD n) {
-    DWORD done;
-    while (n > 0 && WriteFile(h, s, n, &done, NULL) && done > 0) { s += done; n -= done; }
+#include "helper-core.h"
+
+static HANDLE out_handle;
+
+/// Writes all `n` bytes; 0 as soon as the handle takes no more (closed pipe, full disk).
+static int write_all(HANDLE h, const char *s, DWORD n) {
+    while (n > 0) {
+        DWORD done = 0;
+        if (!WriteFile(h, s, n, &done, NULL) || done == 0) return 0;
+        s += done; n -= done;
+    }
+    return 1;
 }
 
-typedef struct { char buf[512]; int len; } Line;
-
-static void put(Line *l, const char *s) { while (*s && l->len < (int)sizeof l->buf - 2) l->buf[l->len++] = *s++; }
-
-static void put_int(Line *l, long long v) {
-    char tmp[24]; int n = 0;
-    unsigned long long u = v < 0 ? (unsigned long long)(-v) : (unsigned long long)v;
-    do { tmp[n++] = (char)('0' + u % 10); u /= 10; } while (u && n < 22);
-    if (v < 0) put(l, "-");
-    while (n) { char c[2] = { tmp[--n], 0 }; put(l, c); }
-}
-
-/// Fixed-point with three decimals (enough for millisecond times and wheel notches).
-static void put_fixed3(Line *l, double v) {
-    long long m = (long long)(v * 1000.0 + (v >= 0 ? 0.5 : -0.5));
-    if (m < 0) { put(l, "-"); m = -m; }
-    put_int(l, m / 1000);
-    put(l, ".");
-    long long f = m % 1000;
-    char d[4] = { (char)('0' + f / 100), (char)('0' + f / 10 % 10), (char)('0' + f % 10), 0 };
-    put(l, d);
-}
-
+/// Writes the line to stdout. If the app has gone (stdout closed) the line is lost; the helper
+/// goes on until stdin tells it to stop.
 static void emit(Line *l) {
-    l->buf[l->len++] = '\n';
-    write_all(out_handle, l->buf, (DWORD)l->len);
+    int n = line_end(l);
+    write_all(out_handle, l->buf, (DWORD)n);
 }
 
 static double now_s(void) { return (double)GetTickCount64() / 1000.0; }
@@ -96,23 +87,13 @@ static HWND window;  // --window, or NULL
 static RECT last_window;
 
 /// Hook message time is GetTickCount() (32-bit ms); widen it with the 64-bit clock.
-static double event_s(DWORD t32) {
-    ULONGLONG now = GetTickCount64();
-    DWORD back = (DWORD)now - t32;  // wraps correctly
-    return (double)(now - back) / 1000.0;
-}
+static double event_s(DWORD t32) { return (double)widen_tick(GetTickCount64(), t32) / 1000.0; }
 
 static void report_button(int bit, int down, const MSLLHOOKSTRUCT *m) {
     if (((buttons & bit) != 0) == (down != 0)) return;  // each change once
     buttons = down ? (buttons | bit) : (buttons & ~bit);
     Line l = { {0}, 0 };
-    put(&l, "{\"e\":\""); put(&l, down ? "d" : "u");
-    put(&l, "\",\"b\":\""); put(&l, bit == 1 ? "l" : bit == 2 ? "r" : "o");
-    put(&l, "\",\"at\":"); put_fixed3(&l, event_s(m->time));
-    put(&l, ",\"now\":"); put_fixed3(&l, now_s());
-    put(&l, ",\"gx\":"); put_int(&l, m->pt.x);
-    put(&l, ",\"gy\":"); put_int(&l, m->pt.y);
-    put(&l, "}");
+    line_button(&l, bit, down, event_s(m->time), now_s(), m->pt.x, m->pt.y);
     emit(&l);
 }
 
@@ -128,12 +109,7 @@ static LRESULT mouse_proc(int code, WPARAM w, LPARAM lp) {
         case WM_MBUTTONUP: case WM_XBUTTONUP: report_button(4, 0, m); break;
         case WM_MOUSEWHEEL: {
             Line l = { {0}, 0 };
-            put(&l, "{\"e\":\"s\",\"dy\":"); put_fixed3(&l, (double)(short)HIWORD(m->mouseData) / WHEEL_DELTA);
-            put(&l, ",\"at\":"); put_fixed3(&l, event_s(m->time));
-            put(&l, ",\"now\":"); put_fixed3(&l, now_s());
-            put(&l, ",\"gx\":"); put_int(&l, m->pt.x);
-            put(&l, ",\"gy\":"); put_int(&l, m->pt.y);
-            put(&l, "}");
+            line_wheel(&l, (short)HIWORD(m->mouseData), event_s(m->time), now_s(), m->pt.x, m->pt.y);
             emit(&l);
             break;
         }
@@ -154,48 +130,30 @@ static void report_window(void) {
     if (r.left == last_window.left && r.top == last_window.top && r.right == last_window.right && r.bottom == last_window.bottom) return;
     last_window = r;
     Line l = { {0}, 0 };
-    put(&l, "{\"type\":\"window\",\"at\":"); put_fixed3(&l, at);
-    put(&l, ",\"now\":"); put_fixed3(&l, now_s());
-    put(&l, ",\"gx\":"); put_int(&l, r.left);
-    put(&l, ",\"gy\":"); put_int(&l, r.top);
-    put(&l, ",\"w\":"); put_int(&l, (long long)r.right - r.left);
-    put(&l, ",\"h\":"); put_int(&l, (long long)r.bottom - r.top);
-    put(&l, "}");
+    line_window(&l, at, now_s(), &r);
     emit(&l);
 }
 
-/// A window handle written in decimal, as in the app's capture source id ("window:<HWND>:0").
-static HWND parse_hwnd(const WCHAR *s) {
-    ULONGLONG v = 0;
-    if (!s || !*s) return NULL;
-    for (; *s; s++) {
-        if (*s < L'0' || *s > L'9' || v > 0xFFFFFFFFFFFFFFFULL) return NULL;
-        v = v * 10 + (ULONGLONG)(*s - L'0');
-    }
-    return (HWND)(UINT_PTR)v;
-}
+static int read_handle(void *ctx, char *buf, DWORD cap, DWORD *got) { return ReadFile((HANDLE)ctx, buf, cap, got, NULL) != 0; }
 
-/// Waits for "stop" or the end of stdin, then ends the message loop.
+/// Waits for "stop" or the end of stdin (watch_stdin: every way out ends the helper), then ends
+/// the message loop.
 static DWORD stdin_watch(void *arg) {
     (void)arg;
-    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
-    char buf[64];
-    DWORD n;
-    char last[8] = {0};
-    int ln = 0;
-    while (ReadFile(in, buf, sizeof buf, &n, NULL) && n > 0) {
-        for (DWORD i = 0; i < n; i++) {
-            if (buf[i] == '\n' || buf[i] == '\r') {
-                if (ln == 4 && last[0] == 's' && last[1] == 't' && last[2] == 'o' && last[3] == 'p') goto done;
-                ln = 0;
-            } else if (ln < 7) last[ln++] = buf[i];
-        }
-    }
-done:
+    watch_stdin(read_handle, GetStdHandle(STD_INPUT_HANDLE));
     PostThreadMessageW(main_thread, WM_QUIT, 0, 0);
     return 0;
 }
 
+static int input_fail(const char *code, DWORD win32) {
+    Line l = { {0}, 0 };
+    line_input_error(&l, code, win32);
+    emit(&l);
+    return 2;
+}
+
+/// Event based: the hook and the window timer arrive as messages; the loop ends with WM_QUIT,
+/// which the stdin watcher posts when the app says "stop" or goes away.
 static int run_input(HWND target) {
     // Physical pixels everywhere (Windows 10 1703+); older systems keep their default.
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
@@ -207,21 +165,23 @@ static int run_input(HWND target) {
     MSG msg;
     PeekMessageW(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);  // create the message queue
     HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, mouse_proc, GetModuleHandleW(NULL), 0);
-    if (!hook) {
-        Line l = { {0}, 0 };
-        put(&l, "{\"type\":\"error\",\"code\":\"hook\",\"win32\":"); put_int(&l, (long long)GetLastError()); put(&l, "}");
-        emit(&l);
-        return 2;
+    if (!hook) return input_fail("hook", GetLastError());
+    // Without the watcher nothing would end the helper once the app is gone: started before
+    // "ready", and no "ready" without it.
+    HANDLE t = CreateThread(NULL, 0, stdin_watch, NULL, 0, NULL);
+    if (!t) {
+        DWORD e = GetLastError();
+        UnhookWindowsHookEx(hook);
+        return input_fail("stdin-watch", e);
     }
+    CloseHandle(t);
     // The window's bounds go out before "ready", so the app knows them when recording starts.
     window = target;
     report_window();
     UINT_PTR timer = window ? SetTimer(NULL, 0, 33, NULL) : 0;
     Line r = { {0}, 0 };
-    put(&r, "{\"type\":\"ready\",\"now\":"); put_fixed3(&r, now_s()); put(&r, "}");
+    line_input_ready(&r, now_s());
     emit(&r);
-    HANDLE t = CreateThread(NULL, 0, stdin_watch, NULL, 0, NULL);
-    if (t) CloseHandle(t);
     while (GetMessageW(&msg, NULL, 0, 0) > 0) {
         if (msg.message == WM_TIMER && msg.hwnd == NULL) { report_window(); continue; }
         TranslateMessage(&msg);
@@ -236,37 +196,67 @@ static int run_input(HWND target) {
 
 static void answer_audio(int audio, int converted, const char *codec, const char *error, UINT32 rate, UINT32 channels, LONGLONG ms) {
     Line l = { {0}, 0 };
-    put(&l, "{\"type\":\"audio\",\"audio\":"); put(&l, audio ? "true" : "false");
-    put(&l, ",\"converted\":"); put(&l, converted ? "true" : "false");
-    if (codec) { put(&l, ",\"codec\":\""); put(&l, codec); put(&l, "\",\"from\":\""); put(&l, codec); put(&l, "\""); }
-    if (rate) { put(&l, ",\"sampleRate\":"); put_int(&l, rate); put(&l, ",\"channels\":"); put_int(&l, channels); }
-    if (ms >= 0) { put(&l, ",\"durationMs\":"); put_int(&l, ms); }
-    if (error) { put(&l, ",\"error\":\""); put(&l, error); put(&l, "\""); }
-    put(&l, "}");
+    line_audio(&l, audio, converted, codec, error, rate, channels, ms);
     emit(&l);
 }
 
-static const char *codec_name(const GUID *g) {
-    if (IsEqualGUID(g, &MFAudioFormat_AAC)) return "aac";
-    if (IsEqualGUID(g, &MFAudioFormat_MP3)) return "mp3";
-    if (IsEqualGUID(g, &MFAudioFormat_PCM)) return "pcm";
-    if (IsEqualGUID(g, &MFAudioFormat_Float)) return "pcm-float";
-    if (IsEqualGUID(g, &MFAudioFormat_Dolby_AC3)) return "ac3";
-    if (IsEqualGUID(g, &MFAudioFormat_WMAudioV8) || IsEqualGUID(g, &MFAudioFormat_WMAudioV9)) return "wma";
-    if (IsEqualGUID(g, &MFAudioFormat_ALAC)) return "alac";
-    if (IsEqualGUID(g, &MFAudioFormat_FLAC)) return "flac";
-    if (IsEqualGUID(g, &MFAudioFormat_Opus)) return "opus";
-    return "other";
+/// copy_pcm's decoder and file: the Source Reader's audio stream and the open WAV file.
+typedef struct { IMFSourceReader *reader; DWORD stream; HANDLE file; UINT32 rate, channels; } MfPcm;
+
+static HRESULT mf_read(void *ctx, DWORD *flags, LONGLONG *time, void **sample) {
+    MfPcm *m = ctx;
+    IMFSample *s = NULL;
+    HRESULT hr = COM_CALL(m->reader, ReadSample, m->stream, 0, NULL, flags, time, &s);
+    *sample = s;
+    return hr;
 }
 
-static void le32(unsigned char *p, DWORD v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24); }
-static void le16(unsigned char *p, WORD v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
+static void mf_release(void *ctx, void *sample) {
+    (void)ctx;
+    IMFSample *s = sample;
+    COM_CALL(s, Release);
+}
 
-static void wav_header(unsigned char h[44], UINT32 rate, UINT32 channels, DWORD data_bytes) {
-    memcpy(h, "RIFF", 4); le32(h + 4, 36 + data_bytes); memcpy(h + 8, "WAVEfmt ", 8);
-    le32(h + 16, 16); le16(h + 20, 1); le16(h + 22, (WORD)channels); le32(h + 24, rate);
-    le32(h + 28, rate * channels * 2); le16(h + 32, (WORD)(channels * 2)); le16(h + 34, 16);
-    memcpy(h + 36, "data", 4); le32(h + 40, data_bytes);
+static int mf_write_sample(void *ctx, void *sample, unsigned long long *len) {
+    MfPcm *m = ctx;
+    IMFSample *s = sample;
+    IMFMediaBuffer *buf = NULL;
+    int ok = 1;
+    *len = 0;
+    if (SUCCEEDED(COM_CALL(s, ConvertToContiguousBuffer, &buf))) {
+        BYTE *data = NULL;
+        DWORD n = 0;
+        if (SUCCEEDED(COM_CALL(buf, Lock, &data, NULL, &n))) {
+            ok = write_all(m->file, (const char *)data, n);
+            if (ok) *len = n;
+            COM_CALL(buf, Unlock);
+        }
+        COM_CALL(buf, Release);
+    }
+    COM_CALL(s, Release);
+    return ok;
+}
+
+static int mf_write_silence(void *ctx, unsigned long long bytes) {
+    MfPcm *m = ctx;
+    static char zeros[4096];
+    while (bytes > 0) {
+        DWORD n = bytes > sizeof zeros ? (DWORD)sizeof zeros : (DWORD)bytes;
+        if (!write_all(m->file, zeros, n)) return 0;
+        bytes -= n;
+    }
+    return 1;
+}
+
+static int mf_same_format(void *ctx) {
+    MfPcm *m = ctx;
+    IMFMediaType *t = NULL;
+    UINT32 rate = 0, channels = 0;
+    if (FAILED(COM_CALL(m->reader, GetCurrentMediaType, m->stream, &t))) return 1;  // unknown: go on as before
+    COM_CALL(t, GetUINT32, &MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate);
+    COM_CALL(t, GetUINT32, &MF_MT_AUDIO_NUM_CHANNELS, &channels);
+    COM_CALL(t, Release);
+    return (!rate || rate == m->rate) && (!channels || channels == m->channels);
 }
 
 static int run_extract(const WCHAR *in, const WCHAR *outPath) {
@@ -290,8 +280,7 @@ static int run_extract(const WCHAR *in, const WCHAR *outPath) {
         COM_CALL(native, Release);
     }
 
-    // Formats the app's media library plays itself: nothing to convert.
-    if (lstrcmpA(codec, "opus") == 0 || lstrcmpA(codec, "flac") == 0 || lstrcmpA(codec, "mp3") == 0 || lstrcmpA(codec, "pcm") == 0) {
+    if (codec_plays_in_app(codec)) {
         answer_audio(1, 0, codec, NULL, 0, 0, -1);
         COM_CALL(reader, Release);
         MFShutdown();
@@ -299,12 +288,14 @@ static int run_extract(const WCHAR *in, const WCHAR *outPath) {
     }
 
     IMFMediaType *want = NULL;
-    MFCreateMediaType(&want);
-    COM_CALL(want, SetGUID, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
-    COM_CALL(want, SetGUID, &MF_MT_SUBTYPE, &MFAudioFormat_PCM);
-    COM_CALL(want, SetUINT32, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-    hr = COM_CALL(reader, SetCurrentMediaType, audio_stream, NULL, want);
-    COM_CALL(want, Release);
+    hr = MFCreateMediaType(&want);
+    if (SUCCEEDED(hr)) {
+        COM_CALL(want, SetGUID, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+        COM_CALL(want, SetGUID, &MF_MT_SUBTYPE, &MFAudioFormat_PCM);
+        COM_CALL(want, SetUINT32, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+        hr = COM_CALL(reader, SetCurrentMediaType, audio_stream, NULL, want);
+        COM_CALL(want, Release);
+    }
     if (FAILED(hr)) { answer_audio(1, 0, codec, "no-decoder", 0, 0, -1); return 0; }
     IMFMediaType *got = NULL;
     UINT32 rate = 0, channels = 0;
@@ -319,81 +310,34 @@ static int run_extract(const WCHAR *in, const WCHAR *outPath) {
     if (f == INVALID_HANDLE_VALUE) { answer_audio(1, 0, codec, "write", rate, channels, -1); return 1; }
     unsigned char header[44];
     wav_header(header, rate, channels, 0);
-    write_all(f, (const char *)header, 44);
-
     unsigned long long bytes = 0;
-    const unsigned long long frame = (unsigned long long)channels * 2;
-    int first = 1;
-    int failed = 0;
-    static char zeros[4096];
-    for (;;) {
-        DWORD flags = 0;
-        LONGLONG ts = 0;
-        IMFSample *sample = NULL;
-        hr = COM_CALL(reader, ReadSample, audio_stream, 0, NULL, &flags, &ts, &sample);
-        if (FAILED(hr)) { failed = 1; break; }
-        if (flags & MF_SOURCE_READERF_ENDOFSTREAM) { if (sample) COM_CALL(sample, Release); break; }
-        if (!sample) continue;
-        if (first) {
-            // Sound that starts after the video: keep the delay as silence so it stays in sync.
-            first = 0;
-            if (ts > 0) {
-                unsigned long long pad = ((unsigned long long)ts * rate / 10000000ULL) * frame;
-                bytes += pad;
-                while (pad > 0) { DWORD n = pad > sizeof zeros ? (DWORD)sizeof zeros : (DWORD)pad; write_all(f, zeros, n); pad -= n; }
-            }
-        }
-        IMFMediaBuffer *buf = NULL;
-        if (SUCCEEDED(COM_CALL(sample, ConvertToContiguousBuffer, &buf))) {
-            BYTE *data = NULL;
-            DWORD len = 0;
-            if (SUCCEEDED(COM_CALL(buf, Lock, &data, NULL, &len))) {
-                write_all(f, (const char *)data, len);
-                bytes += len;
-                COM_CALL(buf, Unlock);
-            }
-            COM_CALL(buf, Release);
-        }
-        COM_CALL(sample, Release);
-        if (bytes > 0xFFFFFFF0ULL - 44) { failed = 2; break; }  // WAV size limit (about 6 h of 48 kHz stereo)
+    PcmEnd end = PCM_WRITE;
+    if (write_all(f, (const char *)header, 44)) {
+        MfPcm m = { reader, audio_stream, f, rate, channels };
+        PcmSource src = { mf_read, mf_write_sample, mf_release, mf_write_silence, mf_same_format };
+        end = copy_pcm(&src, &m, rate, channels, &bytes);
     }
-    // Patch the sizes into the header.
-    wav_header(header, rate, channels, (DWORD)(bytes > 0xFFFFFFF0ULL - 44 ? 0xFFFFFFF0ULL - 44 : bytes));
-    SetFilePointer(f, 0, NULL, FILE_BEGIN);
-    write_all(f, (const char *)header, 44);
+    if (end == PCM_DONE) {
+        // Patch the sizes into the header.
+        wav_header(header, rate, channels, (DWORD)bytes);
+        if (SetFilePointer(f, 0, NULL, FILE_BEGIN) != 0 || !write_all(f, (const char *)header, 44)) end = PCM_WRITE;
+    }
     CloseHandle(f);
     COM_CALL(reader, Release);
     MFShutdown();
-    if (failed) { DeleteFileW(outPath); answer_audio(1, 0, codec, failed == 2 ? "too-long" : "decode", rate, channels, -1); return 1; }
-    answer_audio(1, 1, codec, NULL, rate, channels, (LONGLONG)(bytes / frame * 1000 / rate));
+    if (end != PCM_DONE) { DeleteFileW(outPath); answer_audio(1, 0, codec, pcm_error_code(end), rate, channels, -1); return 1; }
+    answer_audio(1, 1, codec, NULL, rate, channels, pcm_duration_ms(bytes, rate, channels));
     return 0;
 }
 
 // ─── --encode-mp4 / --encode-probe ───────────────────────────────────────────
 
-static void put_hex(Line *l, DWORD v) {
-    static const char digits[] = "0123456789abcdef";
-    char t[11] = "0x00000000";
-    for (int i = 0; i < 8; i++) t[9 - i] = digits[(v >> (i * 4)) & 0xf];
-    put(l, t);
-}
-
 static int encode_fail(const char *stage, HRESULT hr) {
     Line l = { {0}, 0 };
-    put(&l, "{\"type\":\"error\",\"stage\":\""); put(&l, stage); put(&l, "\",\"hr\":\""); put_hex(&l, (DWORD)hr); put(&l, "\"}");
+    line_encode_error(&l, stage, hr);
     emit(&l);
     return 1;
 }
-
-static long long parse_int(const WCHAR *s) {
-    long long v = 0;
-    if (!s || !*s) return -1;
-    for (; *s; s++) { if (*s < '0' || *s > '9') return -1; v = v * 10 + (*s - '0'); if (v > 1000000000LL) return -1; }
-    return v;
-}
-
-#define SAMPLE_RATE 48000u
-#define CHANNELS 2u
 
 typedef struct { IMFSinkWriter *writer; DWORD video, audio; int has_audio; UINT32 width, height; const char *profile; } Encoder;
 
@@ -420,16 +364,21 @@ static IMFMediaType *audio_type(const GUID *subtype) {
     COM_CALL(t, SetGUID, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
     COM_CALL(t, SetGUID, &MF_MT_SUBTYPE, subtype);
     COM_CALL(t, SetUINT32, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-    COM_CALL(t, SetUINT32, &MF_MT_AUDIO_SAMPLES_PER_SECOND, SAMPLE_RATE);
-    COM_CALL(t, SetUINT32, &MF_MT_AUDIO_NUM_CHANNELS, CHANNELS);
+    COM_CALL(t, SetUINT32, &MF_MT_AUDIO_SAMPLES_PER_SECOND, ENCODE_SAMPLE_RATE);
+    COM_CALL(t, SetUINT32, &MF_MT_AUDIO_NUM_CHANNELS, ENCODE_CHANNELS);
     if (IsEqualGUID(subtype, &MFAudioFormat_AAC)) COM_CALL(t, SetUINT32, &MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 24000);
     return t;
+}
+
+/// Releases the Sink Writer (and with it the output file), on every way out.
+static void encoder_close(Encoder *e) {
+    if (e->writer) { COM_CALL(e->writer, Release); e->writer = NULL; }
 }
 
 /// Creates the Sink Writer with its H.264 stream; 0 or the failing step's HRESULT in *hr.
 static const char *open_video(Encoder *e, const WCHAR *path, UINT32 w, UINT32 h, UINT32 fps, UINT32 bitrate, UINT32 profile, HRESULT *hr) {
     *hr = MFCreateSinkWriterFromURL(path, NULL, NULL, &e->writer);
-    if (FAILED(*hr)) return "create";
+    if (FAILED(*hr)) { e->writer = NULL; return "create"; }
     IMFMediaType *out = video_type(&MFVideoFormat_H264, w, h, fps, bitrate, profile);
     if (!out) { *hr = (HRESULT)0x80004005; return "video-type"; }
     *hr = COM_CALL(e->writer, AddStream, out, &e->video);
@@ -443,8 +392,14 @@ static const char *open_video(Encoder *e, const WCHAR *path, UINT32 w, UINT32 h,
     return NULL;
 }
 
-/// Sets up the Sink Writer; returns 0 or reports the failing step. H.264 High profile first (better
-/// picture at the same bit rate); if the encoder refuses it, the documented default (Baseline).
+static int open_fail(Encoder *e, const char *stage, HRESULT hr) {
+    encoder_close(e);
+    return encode_fail(stage, hr);
+}
+
+/// Sets up the Sink Writer; returns 0 or reports the failing step (the writer is then released).
+/// H.264 High profile first (better picture at the same bit rate); if the encoder refuses it,
+/// the documented default (Baseline).
 static int encoder_open(Encoder *e, const WCHAR *path, UINT32 w, UINT32 h, UINT32 fps, UINT32 bitrate, int audio) {
     HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(hr)) return encode_fail("com", hr);
@@ -453,27 +408,27 @@ static int encoder_open(Encoder *e, const WCHAR *path, UINT32 w, UINT32 h, UINT3
     e->width = w; e->height = h; e->has_audio = audio;
     const char *stage = open_video(e, path, w, h, fps, bitrate, eAVEncH264VProfile_High, &hr);
     e->profile = "high";
-    if (stage && lstrcmpA(stage, "create") != 0) {
-        if (e->writer) { COM_CALL(e->writer, Release); e->writer = NULL; }
+    if (stage && !ascii_eq(stage, "create")) {
+        encoder_close(e);
         DeleteFileW(path);
         stage = open_video(e, path, w, h, fps, bitrate, 0, &hr);
         e->profile = "baseline";
     }
-    if (stage) return encode_fail(stage, hr);
+    if (stage) return open_fail(e, stage, hr);
     if (audio) {
         IMFMediaType *aout = audio_type(&MFAudioFormat_AAC);
-        if (!aout) return encode_fail("audio-type", (HRESULT)0x80004005);
+        if (!aout) return open_fail(e, "audio-type", (HRESULT)0x80004005);
         hr = COM_CALL(e->writer, AddStream, aout, &e->audio);
         COM_CALL(aout, Release);
-        if (FAILED(hr)) return encode_fail("audio-stream", hr);
+        if (FAILED(hr)) return open_fail(e, "audio-stream", hr);
         IMFMediaType *ain = audio_type(&MFAudioFormat_PCM);
-        if (!ain) return encode_fail("audio-type", (HRESULT)0x80004005);
+        if (!ain) return open_fail(e, "audio-type", (HRESULT)0x80004005);
         hr = COM_CALL(e->writer, SetInputMediaType, e->audio, ain, NULL);
         COM_CALL(ain, Release);
-        if (FAILED(hr)) return encode_fail("audio-encoder", hr);
+        if (FAILED(hr)) return open_fail(e, "audio-encoder", hr);
     }
     hr = COM_CALL(e->writer, BeginWriting);
-    if (FAILED(hr)) return encode_fail("begin", hr);
+    if (FAILED(hr)) return open_fail(e, "begin", hr);
     return 0;
 }
 
@@ -506,6 +461,7 @@ static int encoder_write(Encoder *e, int audio, DWORD len, LONGLONG time, LONGLO
 
 static HANDLE in_handle;
 
+/// Reads exactly `len` bytes of stdin; 0 if it ended (or failed) first.
 static int read_exact(BYTE *dst, DWORD len, void *ctx) {
     (void)ctx;
     while (len > 0) {
@@ -516,36 +472,33 @@ static int read_exact(BYTE *dst, DWORD len, void *ctx) {
     return 1;
 }
 
-static DWORD rd32(const BYTE *p) { return (DWORD)p[0] | ((DWORD)p[1] << 8) | ((DWORD)p[2] << 16) | ((DWORD)p[3] << 24); }
-static LONGLONG rd64(const BYTE *p) { return (LONGLONG)((ULONGLONG)rd32(p) | ((ULONGLONG)rd32(p + 4) << 32)); }
+static int packet_read(void *ctx, BYTE *dst, DWORD len) { (void)ctx; return read_exact(dst, len, NULL); }
+
+static int packet_encode(void *ctx, int audio, DWORD len, LONGLONG time, LONGLONG duration) {
+    return encoder_write((Encoder *)ctx, audio, len, time, duration, read_exact, NULL);
+}
 
 static int run_encode(const WCHAR *path, UINT32 w, UINT32 h, UINT32 fps, UINT32 bitrate, int audio) {
     in_handle = GetStdHandle(STD_INPUT_HANDLE);
     Encoder e = { 0 };
     if (encoder_open(&e, path, w, h, fps, bitrate, audio)) return 1;
-    { Line l = { {0}, 0 }; put(&l, "{\"type\":\"ready\",\"profile\":\""); put(&l, e.profile); put(&l, "\"}"); emit(&l); }
-    const DWORD frame_bytes = w * h * 3 / 2;
+    { Line l = { {0}, 0 }; line_encode_ready(&l, e.profile); emit(&l); }
+    PacketIO io = { packet_read, packet_encode };
     long long frames = 0;
-    for (;;) {
-        BYTE head[24];
-        if (!read_exact(head, sizeof head, NULL)) { COM_CALL(e.writer, Release); return 2; }  // cancelled
-        DWORD kind = rd32(head), len = rd32(head + 4);
-        LONGLONG time = rd64(head + 8), duration = rd64(head + 16);
-        if (kind == 3) break;
-        if ((kind == 1 && len != frame_bytes) || (kind == 2 && (!audio || len == 0 || len % 4 != 0 || len > 4u * SAMPLE_RATE)) || (kind != 1 && kind != 2)) {
-            return encode_fail("packet", (HRESULT)0x80070057);
-        }
-        int r = encoder_write(&e, kind == 2, len, time, duration, read_exact, NULL);
-        if (r == 2) { COM_CALL(e.writer, Release); return 2; }
-        if (r) return 1;
-        if (kind == 1) frames++;
+    PacketsEnd end = read_packets(&io, &e, frame_bytes(w, h), audio, &frames);
+    if (end != PACKETS_END) {
+        // The file stays unfinished; the app deletes it.
+        encoder_close(&e);
+        if (end == PACKETS_CANCELLED) return 2;
+        if (end == PACKETS_BAD) return encode_fail("packet", (HRESULT)0x80070057);
+        return 1;  // PACKETS_FAILED: encoder_write reported it
     }
     HRESULT hr = COM_CALL(e.writer, Finalize);
-    COM_CALL(e.writer, Release);
+    encoder_close(&e);
     MFShutdown();
     if (FAILED(hr)) return encode_fail("finalize", hr);
     Line l = { {0}, 0 };
-    put(&l, "{\"type\":\"done\",\"frames\":"); put_int(&l, frames); put(&l, ",\"profile\":\""); put(&l, e.profile); put(&l, "\"}");
+    line_encode_done(&l, frames, e.profile);
     emit(&l);
     return 0;
 }
@@ -565,24 +518,30 @@ static int probe_audio(BYTE *dst, DWORD len, void *ctx) {
     return 1;
 }
 
+static int probe_fail(Encoder *e, const WCHAR *path) {
+    encoder_close(e);  // first, or the open file could not be deleted
+    DeleteFileW(path);
+    return 1;
+}
+
 static int run_encode_probe(const WCHAR *path) {
     Encoder e = { 0 };
     const UINT32 w = 320, h = 180, fps = 30;
-    if (encoder_open(&e, path, w, h, fps, 1000000, 1)) { DeleteFileW(path); return 1; }
+    if (encoder_open(&e, path, w, h, fps, 1000000, 1)) return probe_fail(&e, path);
     ProbeFill pf = { 0, w, h };
     for (int i = 0; i < 2; i++) {
         pf.frame = i;
-        if (encoder_write(&e, 0, w * h * 3 / 2, (LONGLONG)i * 10000000 / fps, 10000000 / fps, probe_video, &pf)) { DeleteFileW(path); return 1; }
+        if (encoder_write(&e, 0, frame_bytes(w, h), (LONGLONG)i * 10000000 / fps, 10000000 / fps, probe_video, &pf)) return probe_fail(&e, path);
     }
-    const DWORD pcm = SAMPLE_RATE / 10 * CHANNELS * 2;  // 0.1 s
-    if (encoder_write(&e, 1, pcm, 0, 1000000, probe_audio, NULL)) { DeleteFileW(path); return 1; }
+    const DWORD pcm = ENCODE_SAMPLE_RATE / 10 * ENCODE_CHANNELS * 2;  // 0.1 s
+    if (encoder_write(&e, 1, pcm, 0, 1000000, probe_audio, NULL)) return probe_fail(&e, path);
     HRESULT hr = COM_CALL(e.writer, Finalize);
-    COM_CALL(e.writer, Release);
+    encoder_close(&e);
     MFShutdown();
     DeleteFileW(path);
     if (FAILED(hr)) return encode_fail("finalize", hr);
     Line l = { {0}, 0 };
-    put(&l, "{\"type\":\"done\",\"frames\":2,\"profile\":\""); put(&l, e.profile); put(&l, "\"}");
+    line_encode_done(&l, 2, e.profile);
     emit(&l);
     return 0;
 }
@@ -593,21 +552,16 @@ static int run(void) {
     out_handle = GetStdHandle(STD_OUTPUT_HANDLE);
     int argc = 0;
     WCHAR **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (!argv || argc < 2) return 64;
-    if (lstrcmpW(argv[1], L"--input") == 0) {
-        HWND target = NULL;
-        if (argc >= 4 && lstrcmpW(argv[2], L"--window") == 0 && !(target = parse_hwnd(argv[3]))) return 64;
-        return run_input(target);
+    Args a = parse_args(argc, argv);
+    switch (a.cmd) {
+    case CMD_INPUT: return run_input(a.window);
+    case CMD_EXTRACT: return run_extract(a.in, a.out);
+    case CMD_ENCODE: return run_encode(a.out, a.width, a.height, a.fps, a.bitrate, a.audio);
+    case CMD_PROBE: return run_encode_probe(a.out);
+    case CMD_VERSION: { Line l = { {0}, 0 }; line_version(&l); emit(&l); return 0; }
+    case CMD_USAGE: break;
     }
-    if (lstrcmpW(argv[1], L"--extract-audio") == 0 && argc >= 4) return run_extract(argv[2], argv[3]);
-    if (lstrcmpW(argv[1], L"--encode-mp4") == 0 && argc >= 8) {
-        long long w = parse_int(argv[3]), h = parse_int(argv[4]), fps = parse_int(argv[5]), bitrate = parse_int(argv[6]), audio = parse_int(argv[7]);
-        if (w < 16 || h < 16 || w > 8192 || h > 8192 || (w & 1) || (h & 1) || fps < 1 || fps > 240 || bitrate < 1 || (audio != 0 && audio != 1)) return 64;
-        return run_encode(argv[2], (UINT32)w, (UINT32)h, (UINT32)fps, (UINT32)bitrate, (int)audio);
-    }
-    if (lstrcmpW(argv[1], L"--encode-probe") == 0 && argc >= 3) return run_encode_probe(argv[2]);
-    if (lstrcmpW(argv[1], L"--version") == 0) { Line l = { {0}, 0 }; put(&l, "{\"type\":\"version\",\"version\":\"0.1.0\"}"); emit(&l); return 0; }
-    return 64;
+    return EXIT_USAGE;
 }
 
 void mainCRTStartup(void) { ExitProcess((UINT)run()); }

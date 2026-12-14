@@ -20,6 +20,18 @@ body { font: 500 13px/1 var(--font-ui); color: var(--text); -webkit-font-smoothi
 .hud-btn:disabled { opacity: 0.4; }
 .hud-btn.stop { background: linear-gradient(180deg, #ff5a52, var(--record)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.22); padding: 0 14px 0 12px; font-weight: 600; }
 .hud-btn.stop:hover:not(:disabled) { background: #ff5a52; }
+/* Delete: at the far left, away from Finish, and quieter until pointed at. */
+.hud:not(.hud-countdown):not(.hud-confirm) { padding-left: 8px; }
+.hud-btn.discard { color: var(--text-2); }
+.sep.push { margin-left: auto; }
+.hud-btn.discard:hover:not(:disabled) { color: #ffb3ae; background: rgba(255, 60, 51, 0.14); }
+.hud-confirm { padding: 0 8px 0 16px; gap: 10px; }
+.confirm-text { flex: 1; display: grid; gap: 3px; font-size: 12px; line-height: 1.15; color: var(--text-2); white-space: nowrap; }
+.confirm-text strong { font-size: 13px; color: var(--text); }
+.hud-btn.keep { padding: 0 12px; background: rgba(232, 222, 255, 0.09); font-weight: 600; }
+.hud-btn.keep:hover { background: rgba(232, 222, 255, 0.16); }
+.hud-btn.danger { padding: 0 14px 0 12px; color: #ffb3ae; box-shadow: inset 0 0 0 1px rgba(255, 60, 51, 0.5); font-weight: 600; }
+.hud-btn.danger:hover { background: rgba(255, 60, 51, 0.18); }
 .hud-countdown { justify-content: center; gap: 14px; padding: 0 10px 0 18px; }
 .count { font: 700 26px/1 var(--font-display); color: var(--accent); background: var(--accent-grad-text); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: pop 900ms cubic-bezier(0.3, 0, 0.1, 1); }
 @keyframes pop { from { transform: scale(1.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }

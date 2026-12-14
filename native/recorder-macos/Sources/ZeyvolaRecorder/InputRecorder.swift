@@ -30,6 +30,7 @@ final class InputRecorder {
     private var lastBoundsCheck = 0.0
     private(set) var clicks = 0
     private(set) var samples = 0
+    private var closed = false
 
     init(clock: SessionClock, file: URL, bounds: CGRect, windowID: CGWindowID?) throws {
         self.clock = clock
@@ -51,8 +52,11 @@ final class InputRecorder {
         }
     }
 
+    /// Lines after stop are dropped (the file is closed). A failed write (disk full) loses that
+    /// line only: FileHandle.write(_: Data) would raise an exception and end the helper.
     private func write(_ line: String) {
-        out.write(Data((line + "\n").utf8))
+        guard !closed else { return }
+        try? out.write(contentsOf: Data((line + "\n").utf8))
     }
 
     /// Global top-left points of the pointer (Electron/ScreenCaptureKit convention).
@@ -127,6 +131,8 @@ final class InputRecorder {
     }
 
     func stop() {
+        guard !closed else { return }
+        closed = true
         timer?.invalidate()
         timer = nil
         if let m = monitor { NSEvent.removeMonitor(m) }

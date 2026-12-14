@@ -15,6 +15,9 @@ const fake = (mode = 'ok') => () => {
 const OPTS = { width: 4, height: 2, fps: 30, bitrate: 1e6, audio: true };
 const frame = (v: number) => new Uint8Array(4 * 2 * 3 / 2).fill(v);
 
+/** Rejects if `p` has not settled within `ms` (a wait that should end but hangs). */
+const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms))]);
+
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(join(tmpdir(), 'zeyvola-mf-')); });
 afterEach(async () => { delete process.env.FAKE_MF; await rm(dir, { recursive: true, force: true }); });
@@ -98,6 +101,25 @@ describe('Media Foundation export bridge', () => {
     const { exportId } = await mf.begin(join(dir, 'Demo.mp4'), {}, OPTS);
     await mf.write(exportId, 'video', 0, 1, frame(5));
     await expect(mf.end(exportId, false)).rejects.toThrow('finalize 0x80004005');
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('a helper stuck finishing the file: the export fails after a while instead of never ending, and leaves no file', async () => {
+    const mf = new MfExports(fake('hang'), 30_000, 300);
+    const { exportId } = await mf.begin(join(dir, 'Demo.mp4'), {}, OPTS);
+    await mf.write(exportId, 'video', 0, 1, frame(6));
+    await expect(within(mf.end(exportId, false), 3000)).rejects.toThrow("Windows'un H.264 kodlayıcısı yanıt vermedi.");
+    expect(mf.pending).toBe(0);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it('quitting while an export is being finished does not wait for a stuck helper forever', async () => {
+    const mf = new MfExports(fake('hang'), 30_000, 300);
+    const { exportId } = await mf.begin(join(dir, 'Demo.mp4'), {}, OPTS);
+    await mf.write(exportId, 'video', 0, 1, frame(6));
+    const finishing = mf.end(exportId, false).catch(() => undefined);
+    await within(mf.cancelAll(), 3000);
+    await finishing;
     expect(await readdir(dir)).toEqual([]);
   });
 

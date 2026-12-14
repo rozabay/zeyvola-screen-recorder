@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/8c0ef66a-10f1-4f10-9bc3-ced7fdc3817b
+
 <p align="center">
   <img src="docs/readme/banner.svg" width="100%" alt="Zeyvola — Record once: zoom, frame and hide afterwards.">
 </p>
@@ -7,26 +9,28 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.1.0/Zeyvola-0.1.0-macos-arm64.dmg"><img src="docs/readme/download-mac-arm64.svg" width="300" alt="Download Zeyvola 0.1.0 for Mac with Apple silicon (.dmg)"></a>
-  <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.1.0/Zeyvola-0.1.0-macos-x64.dmg"><img src="docs/readme/download-mac-intel.svg" width="300" alt="Download Zeyvola 0.1.0 for Mac with an Intel processor (.dmg)"></a>
-  <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.1.0/Zeyvola-0.1.0-windows-x64.zip"><img src="docs/readme/download-windows.svg" width="300" alt="Download Zeyvola 0.1.0 for Windows 10 and 11, 64-bit (.zip)"></a>
-  <a href="https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.1.0-linux/Zeyvola-0.1.0-linux-x64.deb"><img src="docs/readme/download-linux.svg" width="300" alt="Download Zeyvola 0.1.0 for Linux, 64-bit (.deb)"></a>
+  <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-arm64.dmg"><img src="docs/readme/download-mac-arm64.svg" width="300" alt="Download Zeyvola 0.2.3 for Mac with Apple silicon (.dmg)"></a>
+  <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-x64.dmg"><img src="docs/readme/download-mac-intel.svg" width="300" alt="Download Zeyvola 0.2.3 for Mac with an Intel processor (.dmg)"></a>
+  <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-windows-x64.zip"><img src="docs/readme/download-windows.svg" width="300" alt="Download Zeyvola 0.2.3 for Windows 10 and 11, 64-bit (.zip)"></a>
+  <a href="https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.1.0-linux/Zeyvola-0.1.0-linux-x64.deb"><img src="docs/readme/download-linux.svg" width="300" alt="Download Zeyvola for Linux, 64-bit (.deb)"></a>
 </p>
 
 <p align="center">
-  <sub>Version 0.1.0 · macOS 13+ (Apple silicon and Intel) · Windows 10 / 11 (64-bit) · Linux (64-bit, .deb)</sub>
+  <sub>Version 0.2.3 · macOS 13+ (Apple silicon and Intel) · Windows 10 / 11 (64-bit) · Linux (64-bit, .deb)</sub>
 </p>
 
 | Computer | Download |
 |---|---|
-| Mac with Apple silicon (M1, M2, M3, M4 …) | [**Zeyvola-0.1.0-macos-arm64.dmg**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.1.0/Zeyvola-0.1.0-macos-arm64.dmg) |
-| Mac with an Intel processor | [**Zeyvola-0.1.0-macos-x64.dmg**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.1.0/Zeyvola-0.1.0-macos-x64.dmg) |
-| Windows 10 / 11 (64-bit) | [**Zeyvola-0.1.0-windows-x64.zip**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.1.0/Zeyvola-0.1.0-windows-x64.zip) |
+| Mac with Apple silicon (M1, M2, M3, M4 …) | [**Zeyvola-0.2.3-macos-arm64.dmg**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-arm64.dmg) |
+| Mac with an Intel processor | [**Zeyvola-0.2.3-macos-x64.dmg**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-x64.dmg) |
+| Windows 10 / 11 (64-bit) | [**Zeyvola-0.2.3-windows-x64.zip**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-windows-x64.zip) |
 | Linux (Debian, Ubuntu, Pardus, 64-bit) | [**Zeyvola-0.1.0-linux-x64.deb**](https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.1.0-linux/Zeyvola-0.1.0-linux-x64.deb) |
 
 Which Mac? Apple menu › **About This Mac**: "Chip: Apple M…" → Apple silicon, "Processor: … Intel …" → Intel. · *Hangi Mac? Apple menüsü › **Bu Mac Hakkında**: "Çip: Apple M…" → Apple Silicon, "İşlemci: … Intel …" → Intel.*
 
 All files, checksums and the FFmpeg source package: [Releases](https://github.com/YildizDikme/zeyvola-screen-recorder/releases). The app is not code-signed yet, so the first launch needs one extra click — see *Install* below. · *Uygulama henüz kod imzalı değil; ilk açılışta bir ek adım gerekir, aşağıdaki* Kurulum *bölümüne bakın.*
+
+<p align="center">▶ Videos (Turkish): <a href="https://youtu.be/zJFdgXLRVYE">how Zeyvola was built with Fable 5.2 and Opus 5.5</a> · <a href="https://youtu.be/SK3tKv10x3g">adding six languages with Claude Code's Code Mode</a></p>
 
 <p align="center"><b><a href="#english">English</a> · <a href="#türkçe">Türkçe</a></b></p>
 
@@ -71,11 +75,11 @@ All files, checksums and the FFmpeg source package: [Releases](https://github.co
 - **Standard files.** Export **MP4** (H.264 + AAC, written by the operating system's own encoder; opens in the players built into macOS and Windows) or **WebM** (VP9 + Opus), at 1080p or 4K, 30 or 60 fps.
 - **Your recordings stay yours.** Projects and recordings stay on your computer. Zeyvola makes no network requests, sends no telemetry and never records keystrokes.
 - **Nothing lost to a crash.** If Zeyvola or its recorder stops during a recording, the recording is added back to its project the next time Zeyvola starts.
-- **Turkish and English interface.** It follows your computer's language on first launch; you can change it any time.
+- **Turkish, English and Brazilian Portuguese interface.** It follows your computer's language on first launch; you can change it any time.
 
 Also on the timeline: trim, split, add videos (MP4, MOV, WebM), markers during recording, pause and resume, camera moves over time, themes and backgrounds, undo and redo.
 
-### What's in 0.1.0
+### What's in 0.2.3
 - **macOS** (Apple silicon and Intel), macOS 13 Ventura or later. Recording uses Zeyvola's macOS recording helper: system audio goes to its own track and the pointer is kept out of the video. The Intel package passed all of the app's own tests under Rosetta 2 on an Apple silicon Mac; it has not been tried on Intel hardware yet.
 - **Windows 10 / 11** (64-bit). The automated tests passed on GitHub's Windows machine, and the app has been installed and used for recording on a real Windows PC. It has not been tried on every kind of hardware. On Windows, recording goes through the browser engine: system audio can be recorded and the pointer is part of the video.
 
@@ -144,6 +148,16 @@ Exported videos stay where you saved them. On macOS you can also remove Zeyvola'
 
 </details>
 
+### Linux
+Linux (Debian, Ubuntu, Pardus, 64-bit) ships as a `.deb`. The download above is the published package. Building the current source is under **Linux** in *Building from source*.
+
+- **X11:** the native helpers record the screen without the pointer, and the camera, microphone and system audio on separate tracks. Clicks drive automatic zoom.
+- **Wayland:** the source list is the displays. The desktop's sharing dialog opens when recording starts, from the app's own window. Window recording needs an X11 session. The pointer stays in the video on this path.
+- **Export:** WebM (VP9 + Opus) everywhere. MP4 needs a VA-API H.264 encoder (`vah264enc`); without one the app says so and writes WebM.
+- **Sandbox:** the package installs Chromium's sandbox helper `/usr/lib/zeyvola/chrome-sandbox` owned by root with mode 4755, so the sandbox also works where Ubuntu 23.10+ restricts user namespaces.
+- **No AppImage:** an AppImage cannot carry a root-owned sandbox helper.
+- **Uninstall:** `sudo apt remove zeyvola`. Projects stay in `Zeyvola Projeleri` in your Videos folder; settings in `~/.config/Zeyvola`.
+
 ### Privacy
 Recordings, cursor data and projects stay on your computer. Zeyvola makes no network requests and sends no telemetry. Keystrokes are not recorded. Clicks are stored locally only, for zoom suggestions.
 
@@ -179,7 +193,10 @@ pnpm dev                      # build and open the app (pnpm build && pnpm start
 pnpm test && pnpm typecheck   # unit tests and type check
 pnpm package                  # macOS package → apps/desktop/out/mp4/darwin-<arch>/
 pnpm codec-audit -- apps/desktop/out/mp4/darwin-arm64 --profile mp4 --probe --release
+pnpm native:linux && pnpm package -- --platform linux --arch x64   # on Linux: helpers and .deb → apps/desktop/out/mp4/
 ```
+
+On Linux, `pnpm start` and the test suites keep Chromium's sandbox on. Where it cannot start (Ubuntu 23.10+ with Electron's npm copy), they stop and print how to enable it (`chrome-sandbox` owned by root with mode 4755, or user namespaces); `ZEYVOLA_DEV_NO_SANDBOX=1` runs a development build without it, on request only. `.github/workflows/linux.yml` runs the Linux tests.
 
 `pnpm package` builds the published configuration by default (`ZEYVOLA_DIST=mp4`: the macOS recording helper; MP4 as H.264 + AAC, WebM as VP9 + Opus). The helper is built as a universal binary (arm64 + x86_64) by `native/recorder-macos/build.sh`. `--profile webm` is the configuration without the helper, recording through the browser engine only. Packages are ad-hoc signed for local testing.
 
@@ -228,7 +245,7 @@ pnpm --filter @zeyvola/desktop exec node node_modules/electron/install.js
 pnpm native:linux          # the three helpers
 pnpm build
 node apps/desktop/scripts/package.mjs --platform linux --arch x64 --skip-build
-sudo apt install ./apps/desktop/out/mp4/Zeyvola-0.1.0-linux-x64.deb
+sudo apt install ./apps/desktop/out/mp4/Zeyvola-0.2.3-linux-x64.deb
 ```
 
 Recording on Linux:
@@ -304,11 +321,11 @@ Bug reports and suggestions are welcome as [Issues](https://github.com/YildizDik
 - **Standart dosyalar.** **MP4** (H.264 + AAC, işletim sisteminin kendi kodlayıcısıyla; macOS ve Windows'un kendi oynatıcıları açar) ya da **WebM** (VP9 + Opus); 1080p veya 4K, 30 veya 60 fps.
 - **Kayıtlarınız sizde kalır.** Projeler ve kayıtlar bilgisayarınızda kalır. Zeyvola ağ isteği yapmaz, telemetri göndermez, tuş vuruşlarını kaydetmez.
 - **Çökme kaydı götürmez.** Kayıt sırasında Zeyvola ya da kayıt yardımcısı kapanırsa, kayıt bir sonraki açılışta projesine geri eklenir.
-- **Türkçe ve İngilizce arayüz.** İlk açılışta bilgisayarınızın diline uyar; istediğiniz zaman değiştirebilirsiniz.
+- **Türkçe, İngilizce ve Brezilya Portekizcesi arayüz.** İlk açılışta bilgisayarınızın diline uyar; istediğiniz zaman değiştirebilirsiniz.
 
 Zaman çizelgesinde ayrıca: kesme, bölme, video ekleme (MP4, MOV, WebM), kayıt sırasında işaret koyma, duraklatma ve devam, zaman içinde kamera hareketi, temalar ve arka planlar, geri al ve yinele.
 
-### 0.1.0'da neler var
+### 0.2.3'te neler var
 - **macOS** (Apple Silicon ve Intel), macOS 13 Ventura ve sonrası. Kayıt, Zeyvola'nın macOS kayıt yardımcısıyla yapılır: sistem sesi ayrı bir ize, imleç videodan ayrı kaydedilir. Intel paketi bir Apple Silicon Mac'te Rosetta 2 altında uygulamanın kendi testlerinin tamamından geçti; Intel donanımında henüz denenmedi.
 - **Windows 10 / 11** (64 bit). Otomatik testler GitHub'ın Windows makinesinde geçti; uygulama gerçek bir Windows bilgisayarda kurulup kayıt yapılarak denendi. Her donanımda denenmedi. Windows'ta kayıt tarayıcı motoru üzerinden yapılır: sistem sesi kaydedilebilir, imleç videoya gömülür.
 
@@ -378,6 +395,16 @@ Dışa aktardığınız videolar kaydettiğiniz yerde kalır. macOS'ta **Sistem 
 
 </details>
 
+### Linux
+Linux (Debian, Ubuntu, Pardus, 64 bit) `.deb` paketi olarak dağıtılır. Yukarıdaki indirme yayımlanmış pakettir. Güncel kaynağı derlemek, *Kaynaktan derleme* bölümündeki **Linux** başlığındadır.
+
+- **X11:** yerel yardımcılar ekranı imleç çizmeden kaydeder; kamera, mikrofon ve sistem sesi ayrı izlerdedir. Tıklamalar otomatik zoom'u besler.
+- **Wayland:** kaynak listesi ekranlardır. Masaüstünün paylaşım penceresi kayıt başlarken, uygulamanın kendi penceresinden açılır. Pencere kaydı için X11 oturumu gerekir. Bu yolda imleç videonun içindedir.
+- **Dışa aktarma:** WebM (VP9 + Opus) her yerde. MP4 için VA-API H.264 kodlayıcısı (`vah264enc`) gerekir; yoksa uygulama bunu söyleyip WebM yazar.
+- **Korumalı alan:** paket Chromium'un `chrome-sandbox` yardımcısını root sahipli ve 4755 kipli kurar; Ubuntu 23.10+ kullanıcı ad alanlarını kısıtlasa da korumalı alan çalışır.
+- **AppImage yok:** AppImage root sahipli bir sandbox yardımcısı taşıyamaz.
+- **Kaldırma:** `sudo apt remove zeyvola`. Projeler Videolar klasöründeki `Zeyvola Projeleri`'nde, ayarlar `~/.config/Zeyvola`'da kalır.
+
 ### Gizlilik
 Kayıtlar, imleç verileri ve projeler bilgisayarınızda kalır. Zeyvola ağ isteği yapmaz ve telemetri göndermez. Tuş vuruşları kaydedilmez. Tıklamalar yalnızca zoom önerileri için ve yalnızca yerelde saklanır.
 
@@ -417,7 +444,10 @@ pnpm dev                      # derle ve uygulamayı aç (pnpm build && pnpm sta
 pnpm test && pnpm typecheck   # birim testleri ve tip denetimi
 pnpm package                  # macOS paketi → apps/desktop/out/mp4/darwin-<arch>/
 pnpm codec-audit -- apps/desktop/out/mp4/darwin-arm64 --profile mp4 --probe --release
+pnpm native:linux && pnpm package -- --platform linux --arch x64   # Linux'ta: yardımcılar ve .deb → apps/desktop/out/mp4/
 ```
+
+Linux'ta `pnpm start` ve test takımları Chromium'un korumalı alanını açık tutar. Başlatamadıkları yerde (Ubuntu 23.10+ ve Electron'un npm kopyası) durur ve nasıl açılacağını yazar (`chrome-sandbox` root sahipli ve 4755 kipli, ya da kullanıcı ad alanları); `ZEYVOLA_DEV_NO_SANDBOX=1` yalnızca istenirse geliştirme sürümünü onsuz çalıştırır. Linux testlerini `.github/workflows/linux.yml` çalıştırır.
 
 `pnpm package` varsayılan olarak yayımlanan yapılandırmayı (`ZEYVOLA_DIST=mp4`: macOS kayıt yardımcısı; MP4 H.264 + AAC, WebM VP9 + Opus) derler. Kayıt yardımcısı `native/recorder-macos/build.sh` ile evrensel ikili (arm64 + x86_64) olarak derlenir. `--profile webm`, kayıt yardımcısı olmadan yalnızca tarayıcı motoruyla kaydeden yapılandırmadır. Paketler yerel test için geçici imzalanır.
 
@@ -466,7 +496,7 @@ pnpm --filter @zeyvola/desktop exec node node_modules/electron/install.js
 pnpm native:linux          # üç yardımcı
 pnpm build
 node apps/desktop/scripts/package.mjs --platform linux --arch x64 --skip-build
-sudo apt install ./apps/desktop/out/mp4/Zeyvola-0.1.0-linux-x64.deb
+sudo apt install ./apps/desktop/out/mp4/Zeyvola-0.2.3-linux-x64.deb
 ```
 
 Linux'ta kayıt:

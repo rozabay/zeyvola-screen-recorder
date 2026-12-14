@@ -28,6 +28,10 @@ const appDir = resolve(here, '..');
 const root = resolve(appDir, '..', '..');
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] : fallback; };
 const platform = arg('platform', 'darwin');
+// Linux is a preview: its package is built from source and not published until it has been tried
+// on a real Linux computer. If it is published one day, `codec-audit --release` already blocks a
+// Linux package without the FFmpeg source bundle, as for macOS and Windows.
+if (platform === 'linux') { console.error('Linux paketi şimdilik yayımlanmıyor (önizleme; kaynaktan derlenir: pnpm package:deb).'); process.exit(1); }
 const arch = arg('arch', platform === 'win32' ? 'x64' : process.arch);
 const windows = platform === 'win32';
 const draft = process.argv.includes('--draft');

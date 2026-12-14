@@ -116,6 +116,8 @@ export async function importVideo(store: EditorStore, pick: () => Promise<Picked
     const codec = imp.audioIssue.codec;
     store.notify(imp.audioIssue.reason === 'helper-missing'
       ? t("Video eklendi ama sesi denetlenemedi; ses yardımcısı bulunamadı. Video sessiz eklendi.")
+      : imp.audioIssue.reason === 'no-helper-on-platform'
+      ? t("Video eklendi ama sesi eklenmedi: Linux'ta MP4 ve MOV videoların sesi (çoğunlukla AAC) bu sürümde açılamıyor. Sesiyle eklemek için videoyu WebM olarak kaydedip ekleyin.")
       : t("Video eklendi ama sesi açılamadı ({codec}). Video sessiz eklendi.", { codec: codec.toUpperCase() }), 8000);
   } else store.notify(t("Video eklendi: {name}", { name: imp.name }));
   return true;

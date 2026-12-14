@@ -84,8 +84,22 @@ export class CursorTracker {
     this.now = opts.now ?? nowMs;
   }
 
+  private error: Error | null = null;
+
+  /** The log could not be written (folder gone, disk full): it ends where writing stopped, or is missing. */
+  get failed(): boolean {
+    return this.error !== null;
+  }
+
   start(file: string): void {
-    this.out = createWriteStream(file, { flags: 'w' });
+    const out = createWriteStream(file, { flags: 'w' });
+    // An unheard 'error' event would be thrown out of the main process (an error dialog), and
+    // the recording itself does not depend on this log: note it and stop writing.
+    out.on('error', (e) => {
+      this.error ??= e;
+      if (this.out === out) this.out = null;
+    });
+    this.out = out;
     this.timer = setInterval(() => this.sample(), 1000 / this.hz);
   }
 
@@ -126,6 +140,6 @@ export class CursorTracker {
     this.timer = null;
     const out = this.out;
     this.out = null;
-    if (out) await new Promise<void>((res) => out.end(res));
+    if (out) await new Promise<void>((res) => out.end(() => res()));
   }
 }

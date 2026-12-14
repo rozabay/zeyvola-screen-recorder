@@ -33,4 +33,9 @@ describe('import audio (helper --extract-audio)', () => {
     expect(missingHelperResult('clip.mov')).toEqual({ issue: { codec: 'unknown', reason: 'helper-missing' } });
     expect(missingHelperResult('screen.webm')).toBeNull();
   });
+
+  it('Linux (no helper at all): an MP4 or MOV is added without sound and says so; WebM keeps its sound', () => {
+    expect(missingHelperResult('/home/u/Videos/Zeyvola Projeleri/p/media/r/phone.mp4', 'no-helper-on-platform')).toEqual({ issue: { codec: 'unknown', reason: 'no-helper-on-platform' } });
+    expect(missingHelperResult('screen.webm', 'no-helper-on-platform')).toBeNull();
+  });
 });

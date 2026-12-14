@@ -1,8 +1,9 @@
 {
   "name": "@zeyvola/desktop",
   "productName": "Zeyvola",
-  "version": "0.1.0",
+  "version": "0.2.3",
   "author": "Yıldız Dikme",
+  "maintainer": "Yıldız Dikme <103577317+YildizDikme@users.noreply.github.com>",
   "license": "PolyForm-Shield-1.0.0",
   "homepage": "https://github.com/YildizDikme/zeyvola-screen-recorder",
   "repository": {
@@ -19,6 +20,7 @@
     "build": "pnpm run build:main && pnpm run build:renderer && pnpm run build:licenses",
     "dev": "pnpm run build && pnpm run start",
     "start": "node scripts/start.mjs",
+    "package:deb": "node scripts/package-deb.mjs",
     "smoke": "pnpm run build && electron . --smoke"
   },
   "dependencies": {
@@ -35,7 +37,7 @@
   "devDependencies": {
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "electron": "44.8.0",
+    "electron": "44.12.2",
     "esbuild": "0.28.2",
     "vite": "8.3.4"
   }

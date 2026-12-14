@@ -1,15 +1,29 @@
 import { TICKS_PER_SECOND, frameDuration, type Ticks } from '@zeyvola/timing';
 import type { PreparedCursor } from './cursor';
 import { effectiveDuration, transitionProgress } from './easing';
-import { MAGNIFIER_LIMITS } from './factory';
+import { MAGNIFIER_LIMITS, cameraZoomScaleOf } from './factory';
 import { clamp01, fitAspect, lerp, lerpRect, logLerp, type Rect, type Vec2 } from './geometry';
 import { layoutSegments, timelineToSource, type SegmentPlacement } from './mapping';
 import type {
   Background, CameraLayout, CameraLayoutItem, FrameStyle, Hex, ID, MediaSource, PrivacyEffect, PrivacyItem,
-  Project, Recording, Variant, ZoomItem,
+  Project, Recording, SourceKind, Variant, ZoomItem,
 } from './types';
 
 // ─── Render plan ────────────────────────────────────────────────────────────
+
+/**
+ * Where in its file a source is at recording time `s`. Before the file's first frame (a camera
+ * that started a little after the screen) and over the black frames a warming-up camera writes
+ * first (MediaSource.darkLead), the first lit frame is held: `held` is then true, and the bubble
+ * shows a picture from the recording's first frame instead of black.
+ */
+export function sourceMediaTime(rec: Recording, kind: SourceKind, s: Ticks): { time: Ticks; held: boolean } {
+  const src = rec.sources[kind];
+  if (!src) return { time: 0, held: true };
+  const raw = s - src.startOffset - (rec.syncOffsets[kind] ?? 0);
+  const first = Math.max(0, src.darkLead ?? 0);
+  return raw < first ? { time: first, held: true } : { time: raw, held: false };
+}
 
 export interface ScreenLayer {
   mediaTime: Ticks;
@@ -28,6 +42,11 @@ export interface ScreenLayer {
 export interface CameraLayer {
   mediaTime: Ticks;
   rect: Rect;
+  /**
+   * Normalized center the camera layout asks for. While a zoom shrinks the bubble, `rect` is
+   * smaller and pulled toward the nearest edges; dragging the bubble starts from this point.
+   */
+  center: Vec2;
   radius: number;
   /** 2 = circular corners, 4 ≈ squircle corners. */
   cornerExponent: number;
@@ -203,38 +222,121 @@ function restingView(s: Ticks, cropping: boolean, cursor: PreparedCursor | undef
   return FULL;
 }
 
-export function zoomViewAt(
-  items: ZoomItem[], s: Ticks, geom: FrameGeometry, cursor?: PreparedCursor, strength = 1,
-): ViewState {
-  if (strength !== 1) {
-    items = items.map((it) => ({ ...it, scale: 1 + (it.scale - 1) * strength }));
-  }
-  const cropping = geom.baseW < 0.999 || geom.baseH < 0.999;
-  const clampV = (v: ViewState) => clampView(v, geom.baseW, geom.baseH);
+/** Zoom depth after a format's zoom strength (1 = as authored, 0 = no zoom). */
+function withStrength(items: ZoomItem[], strength: number): ZoomItem[] {
+  return strength === 1 ? items : items.map((it) => ({ ...it, scale: 1 + (it.scale - 1) * strength }));
+}
+
+/**
+ * Where source time `s` falls in the zoom track: the item it is in, the item it is chained to
+ * (closer than ADJACENT: a pan, no zoom-out in between), and which part of the item it is in
+ * with the eased progress through that part. Null outside every item.
+ */
+interface ZoomPhase {
+  item: ZoomItem;
+  prev: ZoomItem | null;
+  part: 'enter' | 'hold' | 'exit';
+  u: number;
+}
+
+function zoomPhaseAt(items: ZoomItem[], s: Ticks): ZoomPhase | null {
   let k = -1;
   for (let i = 0; i < items.length; i++) {
     const it = items[i]!;
     if (it.start <= s && s < it.end) k = i;
     if (it.start > s) break;
   }
-  if (k < 0) return clampV(restingView(s, cropping, cursor));
+  if (k < 0) return null;
   const item = items[k]!;
   const prev = k > 0 && items[k]!.start <= items[k - 1]!.end + ADJACENT ? items[k - 1]! : null;
   const next = k + 1 < items.length && items[k + 1]!.start <= item.end + ADJACENT ? items[k + 1]! : null;
   const len = item.end - item.start;
   const enterD = Math.min(effectiveDuration(item.enter), len / 2);
   const exitD = next ? 0 : Math.min(effectiveDuration(item.exit), len / 2);
-  const target = clampV(zoomTarget(item, s, cursor));
-
   if (s < item.start + enterD || (item.enter.easing.kind === 'instant' && s === item.start)) {
-    const from = clampV(prev ? zoomTarget(prev, s, cursor) : restingView(s, cropping, cursor));
-    return clampV(interpolateView(from, target, transitionProgress(s, item.start, { ...item.enter, duration: enterD })));
+    return { item, prev, part: 'enter', u: transitionProgress(s, item.start, { ...item.enter, duration: enterD }) };
   }
   if (exitD > 0 && s >= item.end - exitD) {
-    const to = clampV(restingView(s, cropping, cursor));
-    return clampV(interpolateView(target, to, transitionProgress(s, item.end - exitD, { ...item.exit, duration: exitD })));
+    return { item, prev, part: 'exit', u: transitionProgress(s, item.end - exitD, { ...item.exit, duration: exitD }) };
   }
+  return { item, prev, part: 'hold', u: 1 };
+}
+
+export function zoomViewAt(
+  items: ZoomItem[], s: Ticks, geom: FrameGeometry, cursor?: PreparedCursor, strength = 1,
+): ViewState {
+  const cropping = geom.baseW < 0.999 || geom.baseH < 0.999;
+  const clampV = (v: ViewState) => clampView(v, geom.baseW, geom.baseH);
+  const phase = zoomPhaseAt(withStrength(items, strength), s);
+  if (!phase) return clampV(restingView(s, cropping, cursor));
+  const { item, prev, part, u } = phase;
+  const target = clampV(zoomTarget(item, s, cursor));
+  if (part === 'enter') {
+    const from = clampV(prev ? zoomTarget(prev, s, cursor) : restingView(s, cropping, cursor));
+    return clampV(interpolateView(from, target, u));
+  }
+  if (part === 'exit') return clampV(interpolateView(target, clampV(restingView(s, cropping, cursor)), u));
   return target;
+}
+
+/** Zoom depth from which the camera bubble shrinks all the way; shallower zooms shrink it less. */
+const CAMERA_FULL_SHRINK_AT = 1.5;
+
+/** How much a zoom of `scale` shrinks the camera bubble (0..1), on the same log scale the zoom moves on. */
+function shrinkWeight(scale: number): number {
+  return scale <= 1 ? 0 : clamp01(Math.log(scale) / Math.log(CAMERA_FULL_SHRINK_AT));
+}
+
+/**
+ * How far the zoom has come in at source time `s`: 0 without a zoom, 1 while fully zoomed in.
+ * It follows the zoom's own timing and easing (the zoom-in, pans between chained zooms, the
+ * zoom-out), so whatever is tied to it moves together with the zoom. Shallow zooms count less.
+ */
+export function zoomEngagementAt(items: ZoomItem[], s: Ticks, strength = 1): number {
+  const phase = zoomPhaseAt(withStrength(items, strength), s);
+  if (!phase) return 0;
+  const { item, prev, part } = phase;
+  // Springs can overshoot; the zoom view stops at its target, and so does this.
+  const u = clamp01(phase.u);
+  const full = shrinkWeight(item.scale);
+  if (part === 'enter') return lerp(prev ? shrinkWeight(prev.scale) : 0, full, u);
+  if (part === 'exit') return lerp(full, 0, u);
+  return full;
+}
+
+/** Smallest gap between the camera bubble and the canvas edges, as a fraction of the shorter side. */
+export const CAMERA_EDGE_MARGIN = 0.035;
+
+/**
+ * The camera bubble moved inside the canvas, at least CAMERA_EDGE_MARGIN from every edge, so a big
+ * bubble placed in a corner is never cut off. A bubble too big to fit with the margins is centered.
+ */
+export function keepCameraInside(rect: Rect, width: number, height: number): Rect {
+  const m = CAMERA_EDGE_MARGIN * Math.min(width, height);
+  const fit = (pos: number, size: number, span: number) =>
+    size + 2 * m >= span ? (span - size) / 2 : Math.min(span - m - size, Math.max(m, pos));
+  return { ...rect, x: fit(rect.x, rect.w, width), y: fit(rect.y, rect.h, height) };
+}
+
+/**
+ * The camera bubble at `scale` of its size, pulled toward the canvas edges it sits near: a bubble
+ * in a corner stays in that corner (its margins barely change), one in the middle shrinks about
+ * its center. Continuous in the position, so dragging the bubble never makes it jump.
+ */
+export function shrinkCameraRect(rect: Rect, scale: number, width: number, height: number): Rect {
+  if (scale >= 1) return rect;
+  const w = rect.w * scale;
+  const h = rect.h * scale;
+  const fx = width > rect.w ? clamp01(rect.x / (width - rect.w)) : 0.5;
+  const fy = height > rect.h ? clamp01(rect.y / (height - rect.h)) : 0.5;
+  return { x: rect.x + (rect.w - w) * fx, y: rect.y + (rect.h - h) * fy, w, h };
+}
+
+/** Camera bubble size at source time `s` as a fraction of its normal size (1 = unchanged). */
+function cameraZoomScale(project: Project, zooms: ZoomItem[], s: Ticks, strength: number): number {
+  const st = project.style.cameraOnZoom;
+  if (!st?.shrink) return 1;
+  return lerp(1, cameraZoomScaleOf(st), zoomEngagementAt(zooms, s, strength));
 }
 
 export function viewToViewport(v: ViewState, geom: FrameGeometry): Rect {
@@ -331,7 +433,7 @@ export function cameraFrameFor(
   const c = resolveCamera(layout, sourceAspect(rec, 'camera', 16 / 9));
   const h = c.size * size.height;
   const w = h * c.aspect;
-  return { rect: { x: c.position.x * size.width - w / 2, y: c.position.y * size.height - h / 2, w, h }, radius: c.radius * Math.min(w, h), cornerExponent: c.exponent };
+  return { rect: keepCameraInside({ x: c.position.x * size.width - w / 2, y: c.position.y * size.height - h / 2, w, h }, size.width, size.height), radius: c.radius * Math.min(w, h), cornerExponent: c.exponent };
 }
 
 export function cameraAt(items: CameraLayoutItem[], s: Ticks, base: CameraLayout, cameraAspect: number): ResolvedCamera {
@@ -536,10 +638,11 @@ export function evaluate(project: Project, t: Ticks, opts: EvaluateOptions = {})
     : styled;
 
   const screenSrc = rec.sources.screen;
+  const zooms = project.zooms.filter((z) => z.recordingId === rec.id);
+  const zoomStrength = variant.zoomStrength ?? 1;
   if (screenSrc) {
     const geom = frameGeometry(width, height, frameStyle, sourceAspect(rec, 'screen', 16 / 10));
-    const zooms = project.zooms.filter((z) => z.recordingId === rec.id);
-    const view = zoomViewAt(zooms, s, geom, cursor, variant.zoomStrength ?? 1);
+    const view = zoomViewAt(zooms, s, geom, cursor, zoomStrength);
     plan.screen = {
       mediaTime: s - screenSrc.startOffset - (rec.syncOffsets.screen ?? 0),
       frame: geom.frame,
@@ -571,10 +674,14 @@ export function evaluate(project: Project, t: Ticks, opts: EvaluateOptions = {})
     if (c.opacity > 0.001) {
       const h = c.size * height;
       const w = h * c.aspect;
+      // The bubble makes room while the screen is zoomed in (only zooms on the screen count).
+      const scale = screenSrc ? cameraZoomScale(project, zooms, s, zoomStrength) : 1;
+      const rect = shrinkCameraRect(keepCameraInside({ x: c.position.x * width - w / 2, y: c.position.y * height - h / 2, w, h }, width, height), scale, width, height);
       plan.camera = {
-        mediaTime: s - camSrc.startOffset - (rec.syncOffsets.camera ?? 0),
-        rect: { x: c.position.x * width - w / 2, y: c.position.y * height - h / 2, w, h },
-        radius: c.radius * Math.min(w, h),
+        mediaTime: sourceMediaTime(rec, 'camera', s).time,
+        rect,
+        center: { x: c.position.x, y: c.position.y },
+        radius: c.radius * Math.min(rect.w, rect.h),
         cornerExponent: c.exponent,
         border: { width: c.borderWidth * unit, color: c.borderColor },
         shadow: { opacity: c.shadowOpacity, blur: c.shadowBlur * unit },

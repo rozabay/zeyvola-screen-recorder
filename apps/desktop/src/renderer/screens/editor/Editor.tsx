@@ -7,6 +7,7 @@ import type { OpenedProject } from '@zeyvola/protocol';
 import { formatTimecode, frameDuration, secondsToTicks } from '@zeyvola/timing';
 import { api } from '../../api';
 import { renderStill } from '../../export/exporter';
+import { measureCameraLeads } from '../../playback/dark-lead';
 import { Player } from '../../playback/player';
 import { EditorStore, useEditor, type Tool } from '../../state/editor-store';
 import { Button, EditableText, IconButton, Kbd, Segmented } from '../../ui/controls';
@@ -18,6 +19,7 @@ import { Inspector } from './Inspector';
 import { addMagnifierAt, place, placeRange } from './placement';
 import { Preview } from './Preview';
 import { Timeline } from './Timeline';
+import { toolOptions, toolUnavailable } from './tools';
 import { noSuggestionMessage, runZoomSuggestions } from './zoom-actions';
 import { t } from '../../i18n';
 import { probe } from '../../perf-probe';
@@ -58,7 +60,11 @@ export function Editor({ opened, onBack, notice: initialNotice, onNoticeShown }:
   const closing = useRef<{ player: Player; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => {
     if (closing.current?.player === player) { clearTimeout(closing.current.timer); closing.current = null; }
+    const opening = new AbortController();
     void (async () => {
+      // A camera opened right before the recording writes a few black frames first: find them
+      // once, so the bubble shows its first lit frame from the start (before the thumbnail).
+      const leads = measureCameraLeads(store, opening.signal);
       // Older projects may contain stacked items; repair them once (undoable).
       if (resolveOverlaps(store.project) !== store.project) {
         store.apply(resolveOverlaps);
@@ -76,9 +82,11 @@ export function Editor({ opened, onBack, notice: initialNotice, onNoticeShown }:
           store.notify(t("Ekran görüntüsü kayıtta basık geldi; ekranın gerçek oranıyla gösteriliyor. Bir yönde ayrıntı biraz az olabilir."), 12_000);
         }
       }
+      await leads;
       await saveThumbnail(store);
     })();
     return () => {
+      opening.abort();
       void store.flush();
       closing.current = { player, timer: setTimeout(() => player.dispose(), 0) };
     };
@@ -118,7 +126,11 @@ export function Editor({ opened, onBack, notice: initialNotice, onNoticeShown }:
         case 'End': store.setPlayhead(sequenceDuration(s.project)); break;
         case 's': case 'S': store.apply((p) => splitAt(p, s.playhead)); break;
         case 'c': case 'C': store.setTool(s.tool === 'cut' ? 'select' : 'cut'); break;
-        case 'k': case 'K': store.setTool(s.tool === 'camera' ? 'select' : 'camera'); break;
+        case 'k': case 'K': {
+          const why = toolUnavailable(s.project, 'camera');
+          if (why) store.notify(why); else store.setTool(s.tool === 'camera' ? 'select' : 'camera');
+          break;
+        }
         case 'z': case 'Z': store.setTool(s.tool === 'zoom' ? 'select' : 'zoom'); break;
         case 'b': case 'B': store.setTool(s.tool === 'privacy' ? 'select' : 'privacy'); break;
         case 'm': case 'M': store.setTool(s.tool === 'magnifier' ? 'select' : 'magnifier'); break;
@@ -224,14 +236,7 @@ export function Editor({ opened, onBack, notice: initialNotice, onNoticeShown }:
           <Preview store={store} player={player} />
           <div className="stage-toolbar">
             <Segmented<Tool> size="sm" label={t("Araç")} value={tool} onChange={(t) => store.setTool(t)}
-              options={[
-                { value: 'select', label: t("Seç"), icon: 'cursor' },
-                { value: 'zoom', label: t("Zoom"), icon: 'zoom' },
-                { value: 'magnifier', label: t("Büyüteç"), icon: 'magnifier' },
-                { value: 'camera', label: t("Dinamik kamera"), icon: 'camera' },
-                { value: 'privacy', label: t("Gizle"), icon: 'privacy' },
-                { value: 'cut', label: t("Kes"), icon: 'scissors' },
-              ]} />
+              options={toolOptions(project)} onUnavailable={(why) => store.notify(why)} />
             {tool === 'privacy' && <span className="tool-hint">{t("Gizlenecek alanı önizlemede çizin ya da zaman çizelgesinde istediğiniz ana basın: oraya 3 sn'lik gizleme alanı eklenir.")}</span>}
             {tool === 'zoom' && <span className="tool-hint">{t("Zaman çizelgesinde istediğiniz ana ya da önizlemede yakınlaşılacak noktaya basın: 3 sn'lik zoom eklenir. Sürükleyerek daha uzun çizebilirsiniz.")}</span>}
             {tool === 'camera' && <span className="tool-hint">{!editMove

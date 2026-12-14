@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import CoreGraphics
 import Foundation
 
@@ -9,26 +8,11 @@ import Foundation
 // Uses ScreenCaptureKit and AVFoundation, so macOS asks for permission with its own dialogs
 // and shows its recording indicator. The keyboard is never read. Files are written to the
 // project folder on the local disk only; nothing is sent over the network.
+// Tests: ../../Tests (swift test); they are not part of this program.
 
-let version = "0.1.0"
-
-func architecture() -> String {
-    #if arch(arm64)
-    return "arm64"
-    #else
-    return "x86_64"
-    #endif
-}
-
-func authorization(_ type: AVMediaType) -> String {
-    switch AVCaptureDevice.authorizationStatus(for: type) {
-    case .authorized: return "granted"
-    case .denied: return "denied"
-    case .restricted: return "restricted"
-    case .notDetermined: return "not-determined"
-    @unknown default: return "unknown"
-    }
-}
+// If the app goes away, writing to its closed pipe must not end the helper (SIGPIPE) while it
+// is still finishing a recording's files: the write fails instead, and Output ignores it.
+signal(SIGPIPE, SIG_IGN)
 
 let arguments = CommandLine.arguments
 if arguments.contains("--version") {
@@ -60,9 +44,6 @@ if let i = arguments.firstIndex(of: "--extract-audio") {
         exit(2)
     }
     exit(AudioExtract.run(input: arguments[i + 1], output: arguments[i + 2]) ? 0 : 1)
-}
-if arguments.contains("--self-test") {
-    exit(SelfTest.run() ? 0 : 1)
 }
 
 let application = NSApplication.shared

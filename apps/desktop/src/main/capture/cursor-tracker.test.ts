@@ -130,3 +130,19 @@ describe('cursor log of a window recording', () => {
     expect(readFileSync(file, 'utf8')).toBe('');
   });
 });
+
+describe('cursor log that cannot be written', () => {
+  it('does not throw out of the main process; the recording goes on without it', async () => {
+    const clock = new SessionClock();
+    clock.start(0);
+    const tracker = new CursorTracker(clock, new BoundsTimeline({ x: 0, y: 0, w: 100, h: 100 }), { hz: 0.001, pointer: () => ({ x: 50, y: 50 }), now: () => 10 });
+    // The folder is gone (deleted, drive unplugged): opening the file fails a moment later.
+    tracker.start(join(tmpdir(), 'zeyvola-missing-folder-for-test', 'deeper', 'cursor.jsonl'));
+    tracker.sample();
+    tracker.writeMarker(1);
+    await new Promise((r) => setTimeout(r, 50));
+    tracker.sample();
+    await expect(tracker.stop()).resolves.toBeUndefined();
+    expect(tracker.failed).toBe(true);
+  });
+});

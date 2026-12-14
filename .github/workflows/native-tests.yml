@@ -1,0 +1,133 @@
+name: Native tests
+
+# Tests of the native helpers (native/*): the Windows helper's C code (native/helper-windows/tests)
+# and the macOS helpers' Swift packages (native/*-macos/Tests, shared code in native/test-support). Separate from ci.yml (the Electron app's tests) and from
+# windows.yml (the whole app on Windows, by hand): this one is quick and runs on every change to
+# native/. Zig comes from tools/zig-fetch.mjs (official archive, SHA-256 pinned), as in windows.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - 'tools/zig-fetch.mjs'
+      - '.github/workflows/native-tests.yml'
+  pull_request:
+    paths:
+      - 'native/**'
+      - 'tools/zig-fetch.mjs'
+      - '.github/workflows/native-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Zig önbelleği / Zig cache
+        uses: actions/cache@v4
+        with:
+          path: tools/.cache/zig-dl
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/zig-fetch.mjs') }}
+
+      - name: Zig
+        run: node tools/zig-fetch.mjs
+
+      - name: Araç sürümleri / tool versions
+        run: |
+          sw_vers
+          xcode-select -p
+          swift --version
+          echo "CPU: $(sysctl -n hw.ncpu)"
+
+      # The helper as it ships (build.sh), so a change that breaks the release build fails here.
+      - name: Windows yardımcısı derleme / build the Windows helper
+        run: sh native/helper-windows/build.sh
+
+      # The helper's logic (helper-core.h) on this Mac: zig cc + UBSan, Apple clang + ASan + UBSan.
+      - name: Windows yardımcısı mantık testleri / Windows helper logic tests
+        run: node native/helper-windows/tests/run.mjs
+
+      # Strict compile of the helper and the Windows test programs; they run in the windows job.
+      - name: Windows testlerini derle / cross-build the Windows tests
+        run: node native/helper-windows/tests/run.mjs --windows
+
+      # Swift Testing (part of Xcode's toolchain; no packages are fetched). Each package's tests
+      # also run its helper as a process: SwiftPM's debug build first, then (below) the universal
+      # binaries build.sh makes, which are what the app ships.
+      - name: Kayıt yardımcısı testleri / recorder tests
+        working-directory: native/recorder-macos
+        timeout-minutes: 15
+        run: swift test
+
+      - name: Tıklama yardımcısı testleri / pointer helper tests
+        working-directory: native/input-macos
+        timeout-minutes: 10
+        run: swift test
+
+      - name: Dağıtılan ikililer / shipped binaries (build.sh)
+        run: |
+          bash native/recorder-macos/build.sh
+          bash native/input-macos/build.sh
+          bash native/audio-macos/build.sh
+
+      - name: Dağıtılan ikililerle süreç testleri / process tests against the shipped binaries
+        timeout-minutes: 10
+        run: |
+          (cd native/recorder-macos && ZEYVOLA_RECORDER="$PWD/bin/zeyvola-recorder" swift test --filter RecorderProcessTests)
+          (cd native/input-macos && ZEYVOLA_INPUT="$PWD/bin/zeyvola-input" swift test --filter InputProcessTests)
+
+      # zeyvola-audio is built by build.sh only (it shares AudioExtract.swift with the recorder).
+      - name: Ses yardımcısı testleri / audio helper tests
+        working-directory: native/audio-macos
+        timeout-minutes: 10
+        run: swift test
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      # Windows images check text files out with CRLF line ends; build.sh and the .def files are LF.
+      - name: git LF
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Zig önbelleği / Zig cache
+        uses: actions/cache@v4
+        with:
+          path: tools/.cache/zig-dl
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/zig-fetch.mjs') }}
+
+      - name: Zig
+        run: node tools/zig-fetch.mjs
+
+      # The helper exactly as it ships, built by build.sh (Git Bash), then tested from outside.
+      - name: Windows yardımcısı derleme / build the Windows helper
+        shell: bash
+        run: ZIG="$PWD/tools/.cache/zig/zig.exe" sh native/helper-windows/build.sh
+
+      # core-test.exe (the logic, without a C runtime like the helper) and win-test.exe (the built
+      # helper started through pipes: --input, --encode-probe, --encode-mp4, --extract-audio).
+      - name: Windows yardımcısı testleri / Windows helper tests
+        run: node native/helper-windows/tests/run.mjs --windows
