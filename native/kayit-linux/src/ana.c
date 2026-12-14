@@ -41,6 +41,7 @@
 #include <gio/gio.h>
 #include <gst/gst.h>
 #include <gst/pbutils/pbutils.h>
+#include <X11/Xlib.h>
 
 #include "ekran.h"
 #include "../../ortak/protokol.h"
@@ -83,9 +84,13 @@ typedef struct {
   guint64 isaretler[256];
   int isaret_sayisi;
   int durum_zamanlayici;
+  unsigned long pencere; /* X11 window id from prepare; 0 means the whole display */
+  bool kesinti_gitti;
 } durum;
 
 static durum d;
+
+static void kesinti_bir_kez(const char *kod, const char *mesaj);
 
 /* ─── session.jsonl ─────────────────────────────────────────────────────────── */
 
@@ -170,6 +175,14 @@ static gboolean otobus_mesaji(GstBus *bus, GstMessage *msg, gpointer veri) {
       GError *hata = NULL;
       gchar *ayrinti = NULL;
       gst_message_parse_error(msg, &hata, &ayrinti);
+      /* The picked window went away: tell the app once and keep the files. A fatal error would
+       * throw the recording out instead of saving what was already written. */
+      if (strcmp(k->ad, "screen") == 0 && d.pencere) {
+        kesinti_bir_kez("window-not-found", "pencere kapandı");
+        if (hata) g_error_free(hata);
+        g_free(ayrinti);
+        break;
+      }
       /* A source that cannot start must not end the whole recording: the app keeps the others and
        * says what happened. Fatal only for the screen, which has no recording without it. */
       printf("{\"type\":\"error\",\"code\":\"source\",\"message\":");
@@ -252,6 +265,13 @@ static const char *EKRAN_X11 =
     "videoconvert ! vp9enc name=kodlayici deadline=1 cpu-used=8 target-bitrate=12000000 ! "
     "webmmux streamable=true writing-app=Zeyvola ! filesink name=cikti";
 
+/* Same pipeline, limited to the window the person picked (ximagesrc xid). */
+static const char *EKRAN_X11_PENCERE =
+    "ximagesrc name=kaynak use-damage=false show-pointer=false xid=%lu ! "
+    "video/x-raw,framerate=30/1 ! queue max-size-buffers=4 leaky=downstream ! "
+    "videoconvert ! vp9enc name=kodlayici deadline=1 cpu-used=8 target-bitrate=12000000 ! "
+    "webmmux streamable=true writing-app=Zeyvola ! filesink name=cikti";
+
 static const char *KAMERA =
     "v4l2src name=kaynak device=%s ! "
     "video/x-raw,framerate=30/1 ! videoconvert ! videoscale ! "
@@ -298,10 +318,60 @@ static bool wayland_oturumu(void) {
 }
 
 static wayland_ekran wy;
+static Display *x_goruntu;
+static volatile sig_atomic_t x_pencere_yok;
+
+static void kesinti_bir_kez(const char *kod, const char *mesaj) {
+  if (d.kesinti_gitti) return;
+  d.kesinti_gitti = true;
+  printf("{\"type\":\"interrupted\",\"code\":\"%s\",\"message\":", kod);
+  zeyvola_json_yaz(stdout, mesaj);
+  printf("}\n");
+  fflush(stdout);
+}
+
+/* prepare's "window" field: a number, or null when the whole display is recorded. */
+static unsigned long pencere_oku(const char *satir) {
+  const char *w = strstr(satir, "\"window\":");
+  if (!w) return 0;
+  w += sizeof "\"window\":" - 1;
+  while (*w == ' ') w++;
+  if (strncmp(w, "null", 4) == 0) return 0;
+  return strtoul(w, NULL, 10);
+}
+
+static int x_hata_yakala(Display *goruntu, XErrorEvent *olay) {
+  (void)goruntu;
+  if (olay->error_code == BadWindow) x_pencere_yok = 1;
+  return 0;
+}
+
+/* The picked window is gone when the X server reports BadWindow. The helper stays up so the
+ * app can send stop and keep the files. */
+static void pencere_yokla(void) {
+  if (!d.pencere || d.kesinti_gitti || !d.kayit_suruyor) return;
+  if (!x_goruntu) {
+    x_goruntu = XOpenDisplay(NULL);
+    if (!x_goruntu) return;
+  }
+  XErrorHandler eski = XSetErrorHandler(x_hata_yakala);
+  x_pencere_yok = 0;
+  XWindowAttributes ozellik;
+  XGetWindowAttributes(x_goruntu, (Window)d.pencere, &ozellik);
+  XSync(x_goruntu, False);
+  XSetErrorHandler(eski);
+  if (x_pencere_yok) kesinti_bir_kez("window-not-found", "pencere kapandı");
+}
 
 static void ekran_baslat(void) {
   if (!wayland_oturumu()) {
-    kaynak_ekle("screen", "screen.webm", "video/webm", EKRAN_X11);
+    if (d.pencere) {
+      char boru[1200];
+      snprintf(boru, sizeof boru, EKRAN_X11_PENCERE, d.pencere);
+      kaynak_ekle("screen", "screen.webm", "video/webm", boru);
+    } else {
+      kaynak_ekle("screen", "screen.webm", "video/webm", EKRAN_X11);
+    }
     return;
   }
   /* Wayland: ask the portal for the screen; the user approves once per session. */
@@ -410,6 +480,8 @@ int main(int argc, char **argv) {
   signal(SIGPIPE, SIG_IGN);
   memset(&d, 0, sizeof d);
   d.gunluk_fd = -1;
+  /* Before any other Xlib call, including the ones ximagesrc makes on its own thread. */
+  XInitThreads();
 
   gst_init(&argc, &argv);
 
@@ -464,6 +536,8 @@ int main(int argc, char **argv) {
         const bool prepare = strncmp(p, "{\"cmd\":\"prepare\"", sizeof "{\"cmd\":\"prepare\"" - 1) == 0;
         const bool go = strncmp(p, "{\"cmd\":\"go\"", sizeof "{\"cmd\":\"go\"" - 1) == 0;
         if (prepare) {
+          d.pencere = pencere_oku(p);
+          d.kesinti_gitti = false;
           /* The command carries outDir and meta; both are copied out verbatim. */
           const char *o = strstr(p, "\"outDir\":\"");
           if (o) {
@@ -530,6 +604,7 @@ int main(int argc, char **argv) {
       }
     }
     /* GStreamer's own messages (framerate warnings, element errors) are dispatched here. */
+    pencere_yokla();
     g_main_context_iteration(NULL, FALSE);
   }
 

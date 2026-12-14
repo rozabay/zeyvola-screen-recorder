@@ -36,3 +36,11 @@ describe('timeline layering', () => {
     expect(share * 2).toBeLessThan(100);
   });
 });
+
+describe('Kaydı başlat stays on screen', () => {
+  it('pins the start button to the bottom of the window', () => {
+    const kural = declarations('.nr-start');
+    expect(kural.position).toBe('sticky');
+    expect(kural.bottom).toBe('0');
+  });
+});
