@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/8c0ef66a-10f1-4f10-9bc3-ced7fdc3817b
   <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-arm64.dmg"><img src="docs/readme/download-mac-arm64.svg" width="300" alt="Download Zeyvola 0.2.3 for Mac with Apple silicon (.dmg)"></a>
   <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-x64.dmg"><img src="docs/readme/download-mac-intel.svg" width="300" alt="Download Zeyvola 0.2.3 for Mac with an Intel processor (.dmg)"></a>
   <a href="https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-windows-x64.zip"><img src="docs/readme/download-windows.svg" width="300" alt="Download Zeyvola 0.2.3 for Windows 10 and 11, 64-bit (.zip)"></a>
-  <a href="https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.1.0-linux/Zeyvola-0.1.0-linux-x64.deb"><img src="docs/readme/download-linux.svg" width="300" alt="Download Zeyvola for Linux, 64-bit (.deb)"></a>
+  <a href="https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-linux-x64.deb"><img src="docs/readme/download-linux.svg" width="300" alt="Download Zeyvola 0.2.3 for Linux, 64-bit (.deb)"></a>
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@ https://github.com/user-attachments/assets/8c0ef66a-10f1-4f10-9bc3-ced7fdc3817b
 | Mac with Apple silicon (M1, M2, M3, M4 …) | [**Zeyvola-0.2.3-macos-arm64.dmg**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-arm64.dmg) |
 | Mac with an Intel processor | [**Zeyvola-0.2.3-macos-x64.dmg**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-macos-x64.dmg) |
 | Windows 10 / 11 (64-bit) | [**Zeyvola-0.2.3-windows-x64.zip**](https://github.com/YildizDikme/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-windows-x64.zip) |
-| Linux (Debian, Ubuntu, Pardus, 64-bit) | [**Zeyvola-0.1.0-linux-x64.deb**](https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.1.0-linux/Zeyvola-0.1.0-linux-x64.deb) |
+| Linux (Debian, Ubuntu, Pardus, 64-bit) | [**Zeyvola-0.2.3-linux-x64.deb**](https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-linux-x64.deb) |
 
 Which Mac? Apple menu › **About This Mac**: "Chip: Apple M…" → Apple silicon, "Processor: … Intel …" → Intel. · *Hangi Mac? Apple menüsü › **Bu Mac Hakkında**: "Çip: Apple M…" → Apple Silicon, "İşlemci: … Intel …" → Intel.*
 
@@ -233,7 +233,7 @@ Structure:
 
 <details><summary><b>Linux</b></summary>
 
-**Linux is packaged as a `.deb`** (Debian, Ubuntu, Pardus, 64-bit). Download: [**Zeyvola-0.1.0-linux-x64.deb**](https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.1.0-linux/Zeyvola-0.1.0-linux-x64.deb). Linux desteği Özkan SÜRÜCÜ tarafından eklenmiştir.
+**Linux is packaged as a `.deb`** (Debian, Ubuntu, Pardus, 64-bit). Download: [**Zeyvola-0.2.3-linux-x64.deb**](https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-linux-x64.deb). Linux desteği Özkan SÜRÜCÜ tarafından eklenmiştir.
 
 ```bash
 sudo apt install libxi-dev libx11-dev libxext-dev libxfixes-dev \
@@ -484,7 +484,7 @@ Yapı:
 
 <details><summary><b>Linux</b></summary>
 
-**Linux `.deb` paketi olarak dağıtılır** (Debian, Ubuntu, Pardus, 64 bit). İndirme: [**Zeyvola-0.1.0-linux-x64.deb**](https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.1.0-linux/Zeyvola-0.1.0-linux-x64.deb). Linux desteği Özkan SÜRÜCÜ tarafından eklenmiştir.
+**Linux `.deb` paketi olarak dağıtılır** (Debian, Ubuntu, Pardus, 64 bit). İndirme: [**Zeyvola-0.2.3-linux-x64.deb**](https://github.com/rozabay/zeyvola-screen-recorder/releases/download/v0.2.3/Zeyvola-0.2.3-linux-x64.deb). Linux desteği Özkan SÜRÜCÜ tarafından eklenmiştir.
 
 ```bash
 sudo apt install libxi-dev libx11-dev libxext-dev libxfixes-dev \
